@@ -3,6 +3,70 @@ const path = require("path");
 const fs = require("fs");
 const cloudinary = require("../utils/cloudinary");
 
+const supportedExtensions = {
+  ".png": { kind: "png", mimeTypes: ["image/png"], folder: "uploads/images" },
+  ".jpg": {
+    kind: "jpeg",
+    mimeTypes: ["image/jpeg", "image/jpg"],
+    folder: "uploads/images",
+  },
+  ".jpeg": {
+    kind: "jpeg",
+    mimeTypes: ["image/jpeg", "image/jpg"],
+    folder: "uploads/images",
+  },
+  ".mp4": { kind: "mp4", mimeTypes: ["video/mp4"], folder: "uploads/videos" },
+  ".pdf": {
+    kind: "pdf",
+    mimeTypes: ["application/pdf"],
+    folder: "uploads/documents",
+  },
+};
+
+const extensionFor = (file) =>
+  path.extname(file.originalname || "").toLowerCase();
+
+const fileFilter = (req, file, cb) => {
+  const extension = extensionFor(file);
+  const supported = supportedExtensions[extension];
+  if (!supported || !supported.mimeTypes.includes(file.mimetype)) {
+    return cb(new Error("Unsupported file type or extension"), false);
+  }
+  return cb(null, true);
+};
+
+const matchesFileSignature = (buffer, kind) => {
+  if (kind === "png") {
+    return buffer.length >= 8 && buffer.subarray(0, 8).equals(
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    );
+  }
+  if (kind === "jpeg") {
+    return buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  }
+  if (kind === "mp4") {
+    return buffer.length >= 12 && buffer.toString("ascii", 4, 8) === "ftyp";
+  }
+  if (kind === "pdf") return buffer.toString("ascii", 0, 5) === "%PDF-";
+  return false;
+};
+
+const hasValidSignature = async (file) => {
+  const supported = supportedExtensions[extensionFor(file)];
+  if (!supported) return false;
+  if (file.buffer) return matchesFileSignature(file.buffer, supported.kind);
+  if (!file.path) return false;
+
+  const handle = await fs.promises.open(file.path, "r");
+  try {
+    const header = Buffer.alloc(16);
+    const { bytesRead } = await handle.read(header, 0, header.length, 0);
+    return matchesFileSignature(header.subarray(0, bytesRead), supported.kind);
+  } finally {
+    await handle.close();
+  }
+};
+
 const ensureDir = (dir) => {
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
@@ -11,12 +75,8 @@ const ensureDir = (dir) => {
 
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
-    let folder = "uploads/others";
-
-    if (file.mimetype.startsWith("image/")) folder = "uploads/images";
-    else if (file.mimetype.startsWith("video/")) folder = "uploads/videos";
-    else if (file.mimetype.includes("pdf") || file.mimetype.includes("doc"))
-      folder = "uploads/documents";
+    const folder = supportedExtensions[extensionFor(file)]?.folder;
+    if (!folder) return cb(new Error("Unsupported file extension"));
 
     ensureDir(folder);
     cb(null, folder);
@@ -25,25 +85,9 @@ const storage = multer.diskStorage({
   filename: (req, file, cb) => {
     const unique = Date.now() + "-" + Math.round(Math.random() * 1e9);
 
-    cb(null, unique + path.extname(file.originalname));
+    cb(null, unique + extensionFor(file));
   },
 });
-
-const fileFilter = (req, file, cb) => {
-  const allowedTypes = [
-    "image/png",
-    "image/jpeg",
-    "image/jpg",
-    "video/mp4",
-    "application/pdf",
-  ];
-
-  if (allowedTypes.includes(file.mimetype)) {
-    cb(null, true);
-  } else {
-    cb(new Error("Unsupported file type"), false);
-  }
-};
 
 const diskMulter = multer({
   storage,
@@ -89,6 +133,15 @@ module.exports = {
 
         try {
           if (!req.file) return next();
+
+          if (!(await hasValidSignature(req.file))) {
+            if (req.file.path) await fs.promises.unlink(req.file.path).catch(() => {});
+            const invalidFileError = new Error(
+              "File contents do not match the allowed file type.",
+            );
+            invalidFileError.status = 415;
+            return next(invalidFileError);
+          }
 
           // If Cloudinary configured
           if (useCloudinary) {

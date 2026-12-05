@@ -7,6 +7,22 @@ const helmet = require("helmet");
 const app = express();
 const isProd = process.env.NODE_ENV === "production";
 
+// Render terminates TLS at one trusted proxy. Override TRUST_PROXY when the
+// deployment topology uses a different number of trusted proxy hops.
+const trustProxy = process.env.TRUST_PROXY;
+const trustedProxySetting =
+  trustProxy === undefined
+    ? isProd
+      ? 1
+      : false
+    : trustProxy === "false"
+      ? false
+      : Number(trustProxy);
+app.set(
+  "trust proxy",
+  trustedProxySetting,
+);
+
 app.disable("x-powered-by");
 app.use(
   helmet({

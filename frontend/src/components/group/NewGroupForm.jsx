@@ -1,5 +1,5 @@
-import { ArrowLeft, Check, UploadIcon } from "lucide-react";
 import React from "react";
+import { UploadIcon } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import { createGroup } from "../../Redux/groupRedux/groupThunk";
@@ -9,12 +9,13 @@ import {
 } from "../../Redux/groupRedux/groupSelector";
 import { createGroupChat, listChats } from "../../Redux/chatRedux/chatThunk";
 import { setCurrentChat } from "../../Redux/chatRedux/chatSlice";
+import AppModal from "../AppModal";
 
-const NewGroupForm = () => {
+const NewGroupForm = ({ onClose }) => {
   const dispatch = useDispatch();
+  const navigate = useNavigate();
   const createStatus = useSelector(selectCreateGroupStatus);
   const groupError = useSelector(selectGroupError);
-
   const [formValues, setFormValues] = React.useState({
     name: "",
     userName: "",
@@ -23,27 +24,26 @@ const NewGroupForm = () => {
   const [formError, setFormError] = React.useState("");
   const [fileName, setFileName] = React.useState("No cover selected");
   const [mediaFile, setMediaFile] = React.useState(null);
-  const navigate = useNavigate();
 
-  const handleBack = (e) => {
-    e.preventDefault();
-    navigate("/home");
+  const closeForm = () => {
+    if (onClose) onClose();
+    else navigate("/home");
   };
-  const handleFileChange = (e) => {
-    const file = e.target.files?.[0];
+
+  const handleFileChange = (event) => {
+    const file = event.target.files?.[0];
     setFileName(file ? file.name : "No cover selected");
     setMediaFile(file || null);
   };
 
-  const handleChange = (e) => {
-    const { name, value } = e.target;
-    setFormValues((prev) => ({ ...prev, [name]: value }));
+  const handleChange = (event) => {
+    const { name, value } = event.target;
+    setFormValues((previous) => ({ ...previous, [name]: value }));
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleSubmit = async (event) => {
+    event.preventDefault();
     setFormError("");
-
     if (!formValues.name.trim()) return setFormError("Group name is required");
     if (!formValues.userName.trim())
       return setFormError("Username is required");
@@ -51,10 +51,8 @@ const NewGroupForm = () => {
     const formData = new FormData();
     formData.append("name", formValues.name.trim());
     formData.append("userName", formValues.userName.trim());
-    formData.append("description", formValues.description?.trim() || "");
-    if (mediaFile) {
-      formData.append("media", mediaFile);
-    }
+    formData.append("description", formValues.description.trim());
+    if (mediaFile) formData.append("media", mediaFile);
 
     const groupResult = await dispatch(createGroup(formData));
     if (!createGroup.fulfilled.match(groupResult)) {
@@ -67,11 +65,12 @@ const NewGroupForm = () => {
     }
 
     const groupId = groupResult.payload?.groupId;
-    if (!groupId) return navigate("/home");
+    if (!groupId) {
+      closeForm();
+      return;
+    }
 
-    const chatResult = await dispatch(
-      createGroupChat({ groupId, payload: {} }),
-    );
+    const chatResult = await dispatch(createGroupChat({ groupId, payload: {} }));
     if (createGroupChat.fulfilled.match(chatResult)) {
       const chatId = chatResult.payload?.chatId || null;
       const listResult = await dispatch(listChats({ limit: 50 }));
@@ -81,135 +80,114 @@ const NewGroupForm = () => {
             String(chat?.groupId?._id || chat?.groupId || "") ===
             String(groupId),
         );
-        if (matched) {
-          dispatch(setCurrentChat(matched));
-        }
+        if (matched) dispatch(setCurrentChat(matched));
       }
-      return navigate("/chat", { state: { chatId } });
+      navigate("/chat", { state: { chatId } });
+      return;
     }
 
-    navigate("/home");
+    closeForm();
   };
 
   const isLoading = createStatus === "loading";
 
   return (
-    <div className="space-y-4">
-      <div className="relative overflow-hidden rounded-3xl border border-[#6fa63a]/30 bg-[linear-gradient(120deg,#f8fdf3_0%,#edf7e6_45%,#e2f0d7_100%)] p-5 shadow-[0_14px_30px_rgba(74,127,74,0.12)]">
-        <div className="pointer-events-none absolute -right-8 -top-10 h-32 w-32 rounded-full bg-[#6fa63a]/20 blur-2xl" />
-        <div className="pointer-events-none absolute -bottom-12 -left-6 h-40 w-40 rounded-full bg-[#4a7f4a]/10 blur-2xl" />
+    <AppModal
+      title="Create a group"
+      description="Set up a group and start a conversation."
+      onClose={closeForm}
+    >
+      <form className="grid gap-4" onSubmit={handleSubmit}>
+        <label htmlFor="group-cover-input" className="group flex cursor-pointer items-center gap-3 rounded-2xl border border-dashed border-[#4a7f4a]/40 bg-white/80 p-3 transition hover:bg-[#eef7e6]">
+          <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-[#eaf4e2] text-[#4a7f4a]">
+            <UploadIcon size={19} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-xs font-semibold uppercase tracking-wide text-[#4a7f4a]">
+              Group cover
+            </span>
+            <span className="mt-1 block truncate text-sm text-[var(--text-muted)]">
+              {fileName}
+            </span>
+          </span>
+          <span className="rounded-lg border border-[#6fa63a]/35 bg-white px-3 py-1.5 text-xs font-semibold text-[#2f5b2f]">
+            Choose
+          </span>
+        </label>
+        <input
+          id="group-cover-input"
+          type="file"
+          name="media"
+          accept="image/*"
+          aria-label="Choose group cover image"
+          className="sr-only"
+          onChange={handleFileChange}
+        />
 
-        <div className="mb-4 flex items-center justify-between border-b border-[#6fa63a]/25 pb-3">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleBack}
-              aria-label="Go back"
-              className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#6fa63a]/10 text-[#4a7f4a] transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#6fa63a]/15 active:scale-95"
-            >
-              <ArrowLeft size={15} />
-            </button>
-            <p className="text-sm font-semibold tracking-wide text-[#2f5b2f]">
-              New group Setup
-            </p>
-          </div>
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              form="new-group-form"
-              disabled={isLoading}
-              aria-label="Create group"
-            >
-              <Check size={20} className="text-[#4a7f4a]" />
-            </button>
-          </div>
-        </div>
-
-        <form
-          id="new-group-form"
-          className="grid gap-3"
-          onSubmit={handleSubmit}
-        >
-          <div className="flex gap-7">
-            <label
-              htmlFor="groupMedia"
-              className="group flex cursor-pointer items-center justify-between rounded-full border border-dashed border-[#4a7f4a]/45 bg-[#f6fbefff] px-4 py-3 transition w-27 hover:bg-[#eef7e6]"
-            >
-              <div>
-                <p className="text-xs uppercase tracking-wide text-[#4a7f4a]">
-                  group cover
-                </p>
-                <p className="mt-0.5 text-sm text-[rgba(23,3,3,0.8)]">
-                  {fileName}
-                </p>
-              </div>
-              <UploadIcon size={18} className="text-[#4a7f4a]" />
-            </label>
-            <input
-              id="groupMedia"
-              type="file"
-              name="media"
-              aria-label="Choose group cover image"
-              className="hidden"
-              onChange={handleFileChange}
-            />
-            <label className="sr-only" htmlFor="group-name">
-              Group name
-            </label>
-            <input
-              type="text"
-              id="group-name"
-              name="name"
-              value={formValues.name}
-              onChange={handleChange}
-              placeholder="group name"
-              autoComplete="organization"
-              required
-              className="rounded-2xl h-10 mt-10 w-40 border border-[#6fa63a]/35 bg-white/85 px-3 py-3 text-sm outline-none transition focus:border-[#4a7f4a] focus:ring-2 focus:ring-[#6fa63a]/20"
-            />
-          </div>
-          <label className="sr-only" htmlFor="group-username">
-            Group username
-          </label>
+        <label className="grid gap-1.5 text-sm font-medium text-[#355f35]">
+          Group name
           <input
             type="text"
-            id="group-username"
+            name="name"
+            value={formValues.name}
+            onChange={handleChange}
+            placeholder="e.g. Weekend hikers"
+            autoComplete="organization"
+            required
+            className="rounded-xl border border-[#6fa63a]/30 bg-white px-3 py-2.5 text-sm text-[rgba(23,3,3,0.87)] outline-none transition focus:border-[#4a7f4a] focus:ring-0 focus-visible:outline-none"
+          />
+        </label>
+
+        <label className="grid gap-1.5 text-sm font-medium text-[#355f35]">
+          Group username
+          <input
+            type="text"
             name="userName"
             value={formValues.userName}
             onChange={handleChange}
-            placeholder="group username"
+            placeholder="Choose a unique username"
             autoComplete="username"
             required
-            className="rounded-2xl border border-[#6fa63a]/35 bg-white/85 px-4 py-3 text-sm outline-none transition focus:border-[#4a7f4a] focus:ring-2 focus:ring-[#6fa63a]/20"
+            className="rounded-xl border border-[#6fa63a]/30 bg-white px-3 py-2.5 text-sm text-[rgba(23,3,3,0.87)] outline-none transition focus:border-[#4a7f4a] focus:ring-0 focus-visible:outline-none"
           />
-          <label className="sr-only" htmlFor="group-description">
-            Group description
-          </label>
+        </label>
+
+        <label className="grid gap-1.5 text-sm font-medium text-[#355f35]">
+          Description <span className="font-normal text-[var(--text-muted)]">(optional)</span>
           <textarea
-            id="group-description"
             name="description"
             value={formValues.description}
             onChange={handleChange}
-            rows="3"
-            placeholder="Describe what this group is about..."
-            aria-label="Group description"
-            className="resize-none rounded-2xl border border-[#6fa63a]/35 bg-white/85 px-4 py-3 text-sm outline-none transition focus:border-[#4a7f4a] focus:ring-2 focus:ring-[#6fa63a]/20"
+            rows={3}
+            placeholder="What is this group about?"
+            className="resize-y rounded-xl border border-[#6fa63a]/30 bg-white px-3 py-2.5 text-sm text-[rgba(23,3,3,0.87)] outline-none transition focus:border-[#4a7f4a] focus:ring-0 focus-visible:outline-none"
           />
+        </label>
 
-          {(formError || groupError) && (
-            <p className="text-sm text-red-600">{formError || groupError}</p>
-          )}
+        {(formError || groupError) && (
+          <p className="text-sm text-red-600" role="alert">
+            {formError || groupError}
+          </p>
+        )}
 
+        <div className="flex justify-end gap-2 pt-1">
+          <button
+            type="button"
+            onClick={closeForm}
+            className="rounded-xl border border-[#6fa63a]/30 bg-white px-4 py-2.5 text-sm font-semibold text-[#355f35] hover:bg-[#f3f9ee]"
+          >
+            Cancel
+          </button>
           <button
             type="submit"
             disabled={isLoading}
-            className="rounded-[10px] bg-[#4a7f4a] px-4 py-3 font-semibold text-white disabled:opacity-60"
+            className="rounded-xl bg-[#4a7f4a] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#3f6e3f] disabled:opacity-60"
           >
             {isLoading ? "Creating group..." : "Create group"}
           </button>
-        </form>
-      </div>
-    </div>
+        </div>
+      </form>
+    </AppModal>
   );
 };
 

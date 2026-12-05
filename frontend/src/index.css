@@ -122,6 +122,18 @@ a:focus-visible {
   }
 }
 
+@keyframes drawer-in {
+  from {
+    opacity: 0.7;
+    transform: translateX(-16px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -182,4 +194,52 @@ a:focus-visible {
 .scroll-panel {
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
+}
+
+.page-inputs-borderless :is(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  textarea,
+  select
+) {
+  border: 0 !important;
+}
+
+.chat-wallpaper {
+  background-color: #eaf4e2;
+  background-image:
+    radial-gradient(circle at 12px 12px, rgba(74, 127, 74, 0.07) 1px, transparent 1.5px),
+    radial-gradient(circle at 30px 30px, rgba(111, 166, 58, 0.055) 1px, transparent 1.5px);
+  background-size: 42px 42px;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.message-reaction-toolbar {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease-out;
+}
+
+.message-hover-action {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease-out;
+}
+
+.message-row:hover .message-reaction-toolbar,
+.message-row:focus-within .message-reaction-toolbar,
+.message-row:hover .message-hover-action,
+.message-row:focus-within .message-hover-action {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .message-reaction-toolbar {
+    transition: none;
+  }
+
+  .message-hover-action {
+    transition: none;
+  }
 }

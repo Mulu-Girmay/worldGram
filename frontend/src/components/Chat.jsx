@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useSelector } from "react-redux";
 import { ProfileNav } from "./Profile";
 import { useDispatch } from "react-redux";
-import { FileBoxIcon, SendHorizontal, X } from "lucide-react";
+import { FileBoxIcon, MoreVertical, Send, Smile, X } from "lucide-react";
 import { useLocation } from "react-router-dom";
 import { io } from "socket.io-client";
 import GroupManagePanel from "./group/GroupManagePanel";
@@ -49,6 +49,7 @@ import {
 } from "../Redux/groupRedux/groupSelector";
 
 const QUICK_REACTIONS = ["👍", "❤️", "🔥", "😂", "😍", "😮"];
+const COMPOSER_EMOJIS = ["🙂", "😂", "❤️", "👍", "🎉", "🔥", "🙏", "✨"];
 
 const formatTime = (value) => {
   if (!value) return "";
@@ -128,6 +129,7 @@ const Chat = ({
   const messagesStatus = useSelector(selectMessagesStatus);
 
   const [draft, setDraft] = useState("");
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [presenceMap, setPresenceMap] = useState({});
   const [typingMap, setTypingMap] = useState({});
   const [showGroupSettings, setShowGroupSettings] = useState(false);
@@ -143,10 +145,13 @@ const Chat = ({
   const [editingMessageId, setEditingMessageId] = useState(null);
   const [editingText, setEditingText] = useState("");
   const currentGroup = useSelector(selectCurrentGroup);
+  const groups = useSelector(selectGroups);
   const groupTopics = useSelector(selectGroupTopics);
   const [selectedTopicId, setSelectedTopicId] = useState("");
   const [groupViewMode, setGroupViewModeState] = useState("message");
   const messageListRef = useRef(null);
+  const composerInputRef = useRef(null);
+  const isEmbedded = Boolean(chatId || currentChatProp || messagesProp);
 
   const activeChat =
     currentChatProp || selectedChatFromStore || currentChatFromStore || null;
@@ -168,6 +173,7 @@ const Chat = ({
     setShowGroupSettings(false);
     setShowProfilePanel(false);
     setShowSearchBar(false);
+    setShowEmojiPicker(false);
     setSearchTerm("");
     setShowNavMenu(false);
     setReplyTarget(null);
@@ -358,6 +364,19 @@ const Chat = ({
     setReplyTarget(null);
   };
 
+  const handleInsertEmoji = (emoji) => {
+    const input = composerInputRef.current;
+    const start = input?.selectionStart ?? draft.length;
+    const end = input?.selectionEnd ?? start;
+    const nextDraft = `${draft.slice(0, start)}${emoji}${draft.slice(end)}`;
+    setDraft(nextDraft);
+    setShowEmojiPicker(false);
+    requestAnimationFrame(() => {
+      input?.focus();
+      input?.setSelectionRange(start + emoji.length, start + emoji.length);
+    });
+  };
+
   const handleAttach = async (event) => {
     const file = event.target.files?.[0] || null;
     if (!file) return;
@@ -471,6 +490,13 @@ const Chat = ({
       scrollToBottom();
     }
   }, [renderedMessages, searchTerm]);
+
+  useEffect(() => {
+    const input = composerInputRef.current;
+    if (!input) return;
+    input.style.height = "auto";
+    input.style.height = `${Math.min(input.scrollHeight, 160)}px`;
+  }, [draft]);
 
   const formatLastSeen = () => {
     const lastSeenPrivacy = otherParticipant?.privacySettings?.privacyLastSeen;
@@ -669,7 +695,9 @@ const Chat = ({
   };
 
   return (
-    <div className="min-h-screen bg-[var(--primary-color)]">
+    <div
+      className={`flex ${isEmbedded ? "h-full min-h-0" : "h-[100dvh] min-h-0"} w-full flex-col overflow-hidden bg-[var(--primary-color)]`}
+    >
       <MessageContextMenu
         isOpen={isContextMenuOpen}
         onClose={() => setIsContextMenuOpen(false)}
@@ -699,22 +727,26 @@ const Chat = ({
             sender: "User",
           })
         }
+        onReact={(emoji) =>
+          handleReactMessage(contextMenuMessage, emoji)
+        }
         onForward={() => toast.info("Forward feature coming soon")}
         onPin={() => toast.info("Pin feature coming soon")}
         onShare={() => toast.info("Share feature coming soon")}
       />
-      <ProfileNav
-        title={otherName}
-        subtitle={subtitleText}
-        avatarUrl={otherProfile}
-        backPath="/home"
-        onProfileClick={handleOpenProfile}
-        onSearchClick={handleToggleSearch}
-        onMoreClick={handleToggleNavMenu}
-      />
-      {showNavMenu && (
-        <div className="mx-auto mt-2 w-full max-w-2xl px-4">
-          <div className="ml-auto w-48 rounded-xl border border-[#6fa63a]/25 bg-white p-1 shadow-[0_10px_24px_rgba(0,0,0,0.12)]">
+      <div className="relative z-30 shrink-0">
+        <ProfileNav
+          title={otherName}
+          subtitle={subtitleText}
+          avatarUrl={otherProfile}
+          backPath="/home"
+          onProfileClick={handleOpenProfile}
+          onSearchClick={handleToggleSearch}
+          onMoreClick={handleToggleNavMenu}
+          className="sticky top-0 h-[68px] rounded-none border-x-0 border-t-0 bg-white/95 px-2 shadow-sm backdrop-blur sm:px-4"
+        />
+        {showNavMenu && (
+          <div className="absolute right-3 top-[calc(100%+0.5rem)] z-40 w-52 rounded-xl border border-[#6fa63a]/25 bg-white p-1 shadow-[0_10px_24px_rgba(0,0,0,0.12)] sm:right-4">
             <button
               type="button"
               onClick={() => handleMenuAction("profile")}
@@ -744,74 +776,73 @@ const Chat = ({
               {isMutedForViewer ? "Unmute chat" : "Mute chat"}
             </button>
           </div>
-        </div>
-      )}
-      {showSearchBar && (
-        <div className="mx-auto mt-2 w-full max-w-2xl px-4">
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Search messages in this chat"
-            className="w-full rounded-xl border border-[#6fa63a]/30 bg-white px-3 py-2 text-sm outline-none focus:border-[#4a7f4a]"
-          />
-        </div>
-      )}
+        )}
+        {showSearchBar && (
+          <div className="absolute inset-x-3 top-[calc(100%+0.5rem)] z-40 sm:inset-x-4">
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Search messages in this chat"
+              className="w-full rounded-xl border border-[#6fa63a]/30 bg-white px-3 py-2 text-sm shadow-lg outline-none focus:border-[#4a7f4a]"
+              autoFocus
+            />
+          </div>
+        )}
+      </div>
 
-      <div className="mx-auto w-full max-w-2xl space-y-3 p-4">
-        {isGroupChat && currentGroup?.settings?.topicsEnabled && (
-          <div className="rounded-xl border border-[#6fa63a]/20 bg-white/70 p-2">
-            <div className="mb-2 flex items-center gap-2">
-              <button
-                type="button"
-                onClick={async () => {
-                  await dispatch(
-                    setGroupViewMode({
-                      id: resolvedGroupId,
-                      viewMode: "message",
-                    }),
-                  );
-                  setGroupViewModeState("message");
-                }}
-                className={`rounded-full px-3 py-1 text-xs ${
-                  groupViewMode === "message"
-                    ? "bg-[#4a7f4a] text-white"
-                    : "border"
-                }`}
-              >
-                Message View
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  await dispatch(
-                    setGroupViewMode({
-                      id: resolvedGroupId,
-                      viewMode: "topic",
-                    }),
-                  );
-                  setGroupViewModeState("topic");
-                }}
-                className={`rounded-full px-3 py-1 text-xs ${
-                  groupViewMode === "topic"
-                    ? "bg-[#4a7f4a] text-white"
-                    : "border"
-                }`}
-              >
-                Topic View
-              </button>
-            </div>
+      {isGroupChat && currentGroup?.settings?.topicsEnabled && (
+        <div className="shrink-0 border-b border-[#6fa63a]/15 bg-white/70 px-3 py-2 sm:px-5">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={async () => {
+                await dispatch(
+                  setGroupViewMode({
+                    id: resolvedGroupId,
+                    viewMode: "message",
+                  }),
+                );
+                setGroupViewModeState("message");
+              }}
+              className={`rounded-full px-3 py-1 text-xs font-medium ${
+                groupViewMode === "message"
+                  ? "bg-[#4a7f4a] text-white"
+                  : "border border-[#6fa63a]/25 bg-white text-[#2f5b2f]"
+              }`}
+            >
+              Message View
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                await dispatch(
+                  setGroupViewMode({
+                    id: resolvedGroupId,
+                    viewMode: "topic",
+                  }),
+                );
+                setGroupViewModeState("topic");
+              }}
+              className={`rounded-full px-3 py-1 text-xs font-medium ${
+                groupViewMode === "topic"
+                  ? "bg-[#4a7f4a] text-white"
+                  : "border border-[#6fa63a]/25 bg-white text-[#2f5b2f]"
+              }`}
+            >
+              Topic View
+            </button>
             {groupViewMode === "topic" && (
-              <div className="flex gap-2 overflow-x-auto">
+              <div className="flex min-w-0 gap-2 overflow-x-auto">
                 {(groupTopics || []).map((topic) => (
                   <button
                     key={topic._id}
                     type="button"
                     onClick={() => setSelectedTopicId(topic._id)}
-                    className={`rounded-full px-3 py-1 text-xs ${
+                    className={`shrink-0 rounded-full px-3 py-1 text-xs ${
                       String(selectedTopicId) === String(topic._id)
                         ? "bg-[#4a7f4a] text-white"
-                        : "border"
+                        : "border border-[#6fa63a]/25 bg-white text-[#2f5b2f]"
                     }`}
                   >
                     #{topic.name}
@@ -820,58 +851,21 @@ const Chat = ({
               </div>
             )}
           </div>
-        )}
-        <button
-          type="button"
-          onClick={() => {
-            if (isGroupChat && resolvedGroupId) setShowGroupSettings(true);
-          }}
-          aria-haspopup="dialog"
-          aria-expanded={showGroupSettings}
-          aria-label={
-            isGroupChat
-              ? `Open ${otherName || "group"} settings`
-              : `Open conversation with ${otherName || "user"}`
-          }
-          className={`flex w-full items-center gap-3 rounded-xl border border-[#6fa63a]/20 bg-white/60 px-3 py-2 text-left ${
-            isGroupChat ? "cursor-pointer hover:bg-white/80" : ""
-          }`}
-        >
-          {otherProfile ? (
-            <img
-              src={otherProfile}
-              alt={otherName}
-              loading="lazy"
-              decoding="async"
-              className="h-10 w-10 rounded-full border border-[#6fa63a]/25 object-cover"
-            />
-          ) : (
-            <div className="flex h-10 w-10 items-center justify-center rounded-full border border-[#6fa63a]/25 bg-[#eaf4e2] text-xs font-semibold text-[#4a7f4a]">
-              {toInitials(otherName) || "U"}
-            </div>
-          )}
-          <div>
-            <p className="text-sm font-semibold text-[rgba(23,3,3,0.9)]">
-              {otherName}
-            </p>
-            <p className="text-xs text-[rgba(23,3,3,0.62)] capitalize">
-              {isGroupChat ? "Tap to open group profile settings" : otherStatus}
-            </p>
-          </div>
-        </button>
+        </div>
+      )}
 
-        {typingUsers.length > 0 && !isGroupChat && (
-          <div className="inline-flex items-center gap-1 rounded-full border border-[#6fa63a]/25 bg-white/85 px-3 py-1 text-[11px] text-[#2f5b2f]">
-            <span>{otherName} is typing</span>
-            <span className="typing-dot" />
-            <span className="typing-dot" />
-            <span className="typing-dot" />
-          </div>
-        )}
+      {typingUsers.length > 0 && !isGroupChat && (
+        <div className="shrink-0 border-b border-[#6fa63a]/10 bg-[#f6faf2] px-4 py-1.5 text-xs text-[#355f35]">
+          {otherName} is typing <span className="typing-dot" />
+          <span className="typing-dot" />
+          <span className="typing-dot" />
+        </div>
+      )}
 
+      <div className="flex min-h-0 flex-1 flex-col">
         <div
           ref={messageListRef}
-          className="h-[60vh] space-y-2 overflow-y-auto rounded-2xl border border-[#6fa63a]/25 bg-[#f3f9ee] p-3"
+          className="chat-wallpaper min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-4 sm:px-6 lg:px-10"
         >
           {messagesStatus === "loading" && (
             <LoadingStream
@@ -949,10 +943,10 @@ const Chat = ({
             return (
               <div
                 key={message?._id || `${senderId}-${message?.createdAt}`}
-                className={`flex gap-2 ${isOwn ? "justify-end" : "justify-start"}`}
+                className={`message-row group/message flex items-end gap-2 ${isOwn ? "justify-end" : "justify-start"}`}
               >
                 {!isOwn && (
-                  <div className="mr-2 mt-1">
+                  <div className="mb-5 mt-1">
                     {senderProfile ? (
                       <img
                         src={senderProfile}
@@ -969,13 +963,19 @@ const Chat = ({
                   </div>
                 )}
                 <div
+                  className={`flex min-w-0 flex-col ${
+                    isOwn
+                      ? "max-w-[88%] items-end"
+                      : "max-w-[calc(100%-2.5rem)] items-start"
+                  }`}
+                >
+                <div
                   onContextMenu={(e) => {
                     e.preventDefault();
                     handleOpenMessageContextMenu(message);
                   }}
                   onTouchStart={(e) => {
                     const touch = e.touches[0];
-                    const startTime = Date.now();
                     const startX = touch.clientX;
                     const startY = touch.clientY;
                     const longPressTimer = setTimeout(() => {
@@ -1010,21 +1010,20 @@ const Chat = ({
                       handleTouchMove,
                     );
                   }}
-                  className={`relative max-w-[78%] rounded-2xl px-3 py-2 text-sm shadow-sm ${
+                  className={`group/bubble relative w-fit max-w-full rounded-2xl px-3 py-2 text-sm shadow-sm ${
                     isOwn
                       ? "rounded-br-sm bg-[var(--btn-color)] text-white"
                       : "rounded-bl-sm bg-white text-[rgba(23,3,3,0.87)]"
                   }`}
                 >
-                  {isOwn && (
-                    <button
-                      type="button"
-                      onClick={() => handleOpenMessageContextMenu(message)}
-                      className="absolute -top-1 right-1 rounded-full p-1 opacity-50 transition hover:opacity-100"
-                    >
-                      <span className="text-lg">•••</span>
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleOpenMessageContextMenu(message)}
+                    aria-label="Message actions"
+                    className="absolute -right-2 -top-2 rounded-full border border-[#6fa63a]/20 bg-white/95 p-1 text-[#355f35] opacity-100 shadow-sm transition sm:opacity-0 sm:group-hover/message:opacity-100 sm:group-focus-within/message:opacity-100"
+                  >
+                    <MoreVertical size={14} />
+                  </button>
                   {editingMessageId === message?._id ? (
                     <div className="space-y-2">
                       <textarea
@@ -1100,7 +1099,7 @@ const Chat = ({
                     </>
                   )}
                 </div>
-                <div className="mt-1 flex items-center justify-end gap-2">
+                <div className="mt-1 flex items-center justify-end gap-2 px-1">
                   <button
                     type="button"
                     onClick={() =>
@@ -1111,26 +1110,34 @@ const Chat = ({
                         sender: senderName,
                       })
                     }
-                    className={`text-[10px] underline-offset-2 hover:underline ${
-                      isOwn ? "text-white/80" : "text-[#355f35]"
-                    }`}
+                    className="message-hover-action text-[10px] text-[#355f35] underline-offset-2 hover:underline"
                   >
                     Reply
                   </button>
                   {isOwn && (
-                    <span className="text-[10px] text-white/70">
+                    <span className={`text-[10px] ${isOwn ? "text-[#4a7f4a]" : "text-[#355f35]"}`}>
                       {readStatus}
                     </span>
                   )}
                   <p
-                    className={`text-[10px] ${
-                      isOwn ? "text-white/70" : "text-[rgba(23,3,3,0.52)]"
-                    }`}
+                    className="text-[10px] text-[rgba(23,3,3,0.52)]"
                   >
                     {formatTime(message?.createdAt)}
                   </p>
                 </div>
-                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                {visibleMessageReactions.length > 0 && (
+                  <div className={`mt-1 flex flex-wrap gap-1.5 ${isOwn ? "justify-end" : "justify-start"}`}>
+                    {visibleMessageReactions.map((reaction) => (
+                      <span
+                        key={`${message?._id}-${reaction?.emoji}`}
+                        className="rounded-full border border-[#6fa63a]/30 bg-white/90 px-2 py-0.5 text-[10px] text-[#355f35] shadow-sm"
+                      >
+                        {reaction?.emoji} {Number(reaction?.count || 0)}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <div className={`message-reaction-toolbar mt-1 flex flex-wrap items-center gap-1 ${isOwn ? "justify-end" : "justify-start"}`}>
                   {QUICK_REACTIONS.map((emoji) => (
                     <button
                       key={`${message?._id}-${emoji}`}
@@ -1139,12 +1146,8 @@ const Chat = ({
                       disabled={Boolean(reactionBusyMap[message?._id])}
                       className={`rounded-full border px-2 py-0.5 text-xs transition ${
                         currentUserReaction === emoji
-                          ? isOwn
-                            ? "border-white/70 bg-white/15 text-white"
-                            : "border-[#4a7f4a] bg-[#eef8e8] text-[#2f5b2f]"
-                          : isOwn
-                            ? "border-white/30 bg-white/10 text-white/90 hover:bg-white/20"
-                            : "border-[#6fa63a]/35 bg-[#f8fdf3] text-[rgba(23,3,3,0.85)] hover:bg-[#eef8e8]"
+                          ? "border-[#4a7f4a] bg-[#eef8e8] text-[#2f5b2f]"
+                          : "border-[#6fa63a]/35 bg-white/90 text-[#355f35] hover:bg-[#eef8e8]"
                       } disabled:opacity-60`}
                     >
                       {emoji}
@@ -1153,32 +1156,17 @@ const Chat = ({
                   <Reaction
                     initial={currentUserReaction}
                     onSelect={(emoji) => handleReactMessage(message, emoji)}
-                    triggerClassName={`rounded-full border px-2 py-0.5 text-xs ${
-                      isOwn
-                        ? "border-white/30 bg-white/10 text-white"
-                        : "border-[#6fa63a]/35 bg-[#f8fdf3] text-[rgba(23,3,3,0.85)]"
-                    }`}
+                    triggerClassName="rounded-full border border-[#6fa63a]/35 bg-white/90 px-2 py-0.5 text-xs text-[#355f35]"
                     popupClassName="border-[#6fa63a]/35"
                   />
-                  {visibleMessageReactions.map((reaction) => (
-                    <span
-                      key={`${message?._id}-${reaction?.emoji}`}
-                      className={`rounded-full border px-2 py-0.5 text-[10px] ${
-                        isOwn
-                          ? "border-white/25 bg-white/10 text-white/90"
-                          : "border-[#6fa63a]/35 bg-[#f8fdf3] text-[rgba(23,3,3,0.78)]"
-                      }`}
-                    >
-                      {reaction?.emoji} {Number(reaction?.count || 0)}
-                    </span>
-                  ))}
+                </div>
                 </div>
               </div>
             );
           })}
         </div>
 
-        <div className="space-y-2 rounded-xl border border-[#6fa63a]/25 bg-white/70 p-2">
+        <div className="relative shrink-0 border-t border-[#6fa63a]/20 bg-[#fbfdf9]/95 px-3 pt-2 shadow-[0_-4px_18px_rgba(47,91,47,0.06)] backdrop-blur sm:px-5 sm:pt-3">
           {replyTarget && (
             <div className="rounded-lg border border-[#6fa63a]/30 bg-white/80 px-3 py-2 text-xs">
               <div className="mb-1 flex items-center justify-between">
@@ -1199,8 +1187,25 @@ const Chat = ({
             </div>
           )}
 
-          <div className="flex items-end gap-2">
+          {showEmojiPicker && (
+            <div className="absolute bottom-[calc(100%-0.25rem)] right-3 z-40 grid grid-cols-4 gap-1 rounded-2xl border border-[#6fa63a]/25 bg-white p-2 shadow-xl sm:right-5">
+              {COMPOSER_EMOJIS.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  onClick={() => handleInsertEmoji(emoji)}
+                  className="grid h-10 w-10 place-items-center rounded-xl text-xl hover:bg-[#eef6e8]"
+                  aria-label={`Insert ${emoji}`}
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="flex items-end gap-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)]">
             <textarea
+              ref={composerInputRef}
               name="message"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
@@ -1211,11 +1216,22 @@ const Chat = ({
                 }
               }}
               placeholder={composerPlaceholder}
-              className="min-h-[42px] flex-1 resize-none rounded-xl border border-[#6fa63a]/30 bg-white px-3 py-2 text-sm outline-none transition focus:border-[#4a7f4a] focus:ring-2 focus:ring-[#6fa63a]/20"
+              rows={1}
+              className="max-h-40 min-h-[42px] flex-1 resize-none rounded-2xl border border-[#6fa63a]/30 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-[#4a7f4a] focus:ring-2 focus:ring-[#6fa63a]/20"
             />
 
-            <label className="cursor-pointer rounded-xl border border-[#6fa63a]/35 bg-[#6fa63a]/15 p-2 text-[#2f5b2f] transition hover:bg-[#6fa63a]/25">
-              <FileBoxIcon size={16} />
+            <button
+              type="button"
+              onClick={() => setShowEmojiPicker((open) => !open)}
+              aria-label="Toggle emoji picker"
+              aria-expanded={showEmojiPicker}
+              className={`grid h-[42px] w-[42px] shrink-0 place-items-center rounded-full transition ${showEmojiPicker ? "bg-[#e4f1db] text-[#2f5b2f]" : "text-[#557451] hover:bg-[#eef6e8]"}`}
+            >
+              <Smile size={20} />
+            </button>
+
+            <label className="grid h-[42px] w-[42px] shrink-0 cursor-pointer place-items-center rounded-full text-[#557451] transition hover:bg-[#eef6e8]">
+              <FileBoxIcon size={19} />
               <input
                 type="file"
                 accept="image/*,video/*"
@@ -1227,9 +1243,10 @@ const Chat = ({
             <button
               onClick={handleSend}
               type="button"
-              className="rounded-xl bg-[#4a7f4a] p-2 text-white transition hover:bg-[#3f6e3f]"
+              aria-label="Send message"
+              className="grid h-[42px] w-[42px] shrink-0 place-items-center rounded-full bg-[#4a7f4a] text-white shadow-sm transition hover:bg-[#3f6e3f]"
             >
-              <SendHorizontal size={16} />
+              <Send size={18} />
             </button>
           </div>
         </div>

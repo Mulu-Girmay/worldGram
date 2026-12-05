@@ -244,7 +244,12 @@ exports.searchUsers = async (req, res) => {
       }
     }
 
-    const users = await User.find(query).sort({ _id: -1 }).limit(limit);
+    // With no search term this endpoint supplies the registered-user directory
+    // used to start a DM. Keep search results bounded, but don't silently hide
+    // every user after the first page when loading the directory.
+    let usersQuery = User.find(query).sort({ _id: -1 });
+    if (q) usersQuery = usersQuery.limit(limit);
+    const users = await usersQuery;
     res.json(users.map(sanitizeUser));
   } catch (err) {
     res.status(500).json({ err: "Failed to search users" });

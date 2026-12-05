@@ -9,6 +9,8 @@ const chatRouter = require("./Routes/chatRouter");
 const Chat = require("./Models/Chat");
 const Channel = require("./Models/Channel");
 const User = require("./Models/User");
+const Contact = require("./Models/Contact");
+const ActiveSocket = require("./Models/ActiveSocket");
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: {
@@ -20,8 +22,6 @@ const io = new Server(server, {
   },
 });
 app.set("io", io);
-app.use("/api/chats", chatRouter);
-const cookieParser = require("cookie-parser");
 const PORT = Number(process.env.PORT || 3000);
 const URI = process.env.MONGO_URI;
 const JWT_ACCESS_SECRET = process.env.JWT_ACCESS_SECRET;
@@ -35,11 +35,11 @@ const storyRouter = require("./Routes/storyRouter");
 const contactRouter = require("./Routes/contactRouter");
 const notificationRouter = require("./Routes/notificationRouter");
 const activityRouter = require("./Routes/activityRouter");
-app.use(cookieParser());
 app.use("/api", authRouter);
 app.use("/api", userRouter);
 app.use("/api", channelRouter);
 app.use("/api", groupRouter);
+app.use("/api/chats", chatRouter);
 app.use("/api", postRouter);
 app.use("/api", storyRouter);
 app.use("/api", contactRouter);
@@ -128,15 +128,160 @@ io.use((socket, next) => {
   }
 });
 // Socket logic
+const presenceWriteQueues = new Map();
+const PRESENCE_LEASE_MS = Number(process.env.PRESENCE_LEASE_MS || 120000);
+const PRESENCE_HEARTBEAT_MS = Math.max(10000, Math.floor(PRESENCE_LEASE_MS / 3));
+
+const broadcastPresence = async (userId, payload) => {
+  const user = await User.findById(userId)
+    .select("privacySettings.privacyLastSeen security.blockedUsers")
+    .lean();
+  if (!user) return;
+
+  const visibility = user.privacySettings?.privacyLastSeen || "contacts";
+  if (visibility === "nobody") return;
+  if (visibility === "everyone") {
+    io.emit("user-status", payload);
+    return;
+  }
+
+  const contactOwners = await Contact.find({
+    contactUserId: userId,
+    isBlocked: { $ne: true },
+  }).distinct("ownerUserId");
+  if (!contactOwners.length) return;
+
+  const blockedByUser = new Set(
+    (user.security?.blockedUsers || []).map((id) => String(id)),
+  );
+  const ownersBlockedByContact = await User.find({
+    _id: { $in: contactOwners },
+    "security.blockedUsers": userId,
+  })
+    .distinct("_id");
+  const explicitlyBlockedOwners = new Set(
+    ownersBlockedByContact.map((id) => String(id)),
+  );
+  const rooms = contactOwners
+    .map((id) => String(id))
+    .filter(
+      (id) => !blockedByUser.has(id) && !explicitlyBlockedOwners.has(id),
+    )
+    .map((id) => `user:${id}`);
+
+  if (rooms.length) io.to(rooms).emit("user-status", payload);
+};
+
+const queuePresenceUpdate = (userId, onlineStatus) => {
+  const previous = presenceWriteQueues.get(userId) || Promise.resolve();
+  const next = previous
+    .catch(() => {})
+    .then(async () => {
+      const currentUser = await User.findById(userId)
+        .select("+presenceSocketCount AccountStatus.lastSeenAt")
+        .lean();
+      if (!currentUser) return;
+      const currentStatus =
+        Number(currentUser.presenceSocketCount || 0) > 0 ? "online" : "offline";
+      if (currentStatus !== onlineStatus) return;
+      await broadcastPresence(userId, {
+        userId,
+        onlineStatus: currentStatus,
+        ...(onlineStatus === "offline"
+          ? { lastSeenAt: currentUser.AccountStatus?.lastSeenAt }
+          : {}),
+      });
+    })
+    .catch((err) => {
+      console.error(`socket ${onlineStatus} status error:`, err.message);
+    });
+
+  presenceWriteQueues.set(userId, next);
+  next.finally(() => {
+    if (presenceWriteQueues.get(userId) === next) {
+      presenceWriteQueues.delete(userId);
+    }
+  });
+};
+
+const applyPresenceDelta = async (userId, delta) => {
+  const now = new Date();
+  const nextCount = {
+    $max: [0, { $add: [{ $ifNull: ["$presenceSocketCount", 0] }, delta] }],
+  };
+  const updatedUser = await User.findByIdAndUpdate(
+    userId,
+    [
+      {
+        $set: {
+          presenceSocketCount: nextCount,
+          "AccountStatus.onlineStatus": {
+            $cond: [{ $gt: [nextCount, 0] }, "online", "offline"],
+          },
+          "AccountStatus.lastSeenAt": {
+            $cond: [
+              { $gt: [nextCount, 0] },
+              "$AccountStatus.lastSeenAt",
+              now,
+            ],
+          },
+        },
+      },
+    ],
+    { new: true },
+  ).select("+presenceSocketCount AccountStatus.onlineStatus");
+
+  if (!updatedUser) return;
+  const count = Number(updatedUser.presenceSocketCount || 0);
+  if ((delta > 0 && count === 1) || (delta < 0 && count === 0)) {
+    queuePresenceUpdate(userId, count > 0 ? "online" : "offline");
+  }
+};
+
+const removeExpiredSockets = async () => {
+  try {
+    const expired = await ActiveSocket.find({ expiresAt: { $lte: new Date() } })
+      .select("socketId userId")
+      .lean();
+    for (const entry of expired) {
+      const removed = await ActiveSocket.findOneAndDelete({
+        socketId: entry.socketId,
+        expiresAt: { $lte: new Date() },
+      });
+      if (removed) await applyPresenceDelta(entry.userId, -1);
+    }
+  } catch (err) {
+    console.error("expired socket cleanup error:", err.message);
+  }
+};
+
+const presenceCleanupTimer = setInterval(
+  removeExpiredSockets,
+  Math.max(10000, Math.floor(PRESENCE_LEASE_MS / 3)),
+);
+presenceCleanupTimer.unref();
+
 io.on("connection", (socket) => {
   console.info("User connected:", socket.id);
-  User.findByIdAndUpdate(socket.userId, {
-    "AccountStatus.onlineStatus": "online",
-  }).catch((err) => console.error("socket online status error:", err.message));
-  io.emit("user-status", {
-    userId: socket.userId,
-    onlineStatus: "online",
-  });
+  const userId = String(socket.userId);
+  socket.join(`user:${userId}`);
+  const socketPresenceReady = ActiveSocket.create({
+    socketId: socket.id,
+    userId,
+    expiresAt: new Date(Date.now() + PRESENCE_LEASE_MS),
+  }).then(() => applyPresenceDelta(userId, 1));
+  socketPresenceReady.catch((err) =>
+    console.error("socket presence registration error:", err.message),
+  );
+  const heartbeat = setInterval(() => {
+    ActiveSocket.updateOne(
+      { socketId: socket.id, userId },
+      { $set: { expiresAt: new Date(Date.now() + PRESENCE_LEASE_MS) } },
+    ).catch((err) =>
+      console.error("socket presence heartbeat error:", err.message),
+    );
+  }, PRESENCE_HEARTBEAT_MS);
+  heartbeat.unref();
 
   // Join a chat room
   socket.on("join-chat", async (chatId) => {
@@ -212,18 +357,16 @@ io.on("connection", (socket) => {
   });
 
   socket.on("disconnect", async () => {
+    clearInterval(heartbeat);
     try {
-      await User.findByIdAndUpdate(socket.userId, {
-        "AccountStatus.onlineStatus": "offline",
-        "AccountStatus.lastSeenAt": new Date(),
+      await socketPresenceReady;
+      const removed = await ActiveSocket.findOneAndDelete({
+        socketId: socket.id,
+        userId,
       });
-      io.emit("user-status", {
-        userId: socket.userId,
-        onlineStatus: "offline",
-        lastSeenAt: new Date(),
-      });
+      if (removed) await applyPresenceDelta(userId, -1);
     } catch (err) {
-      console.error("socket offline status error:", err.message);
+      console.error("socket presence disconnect error:", err.message);
     }
     console.info("User disconnected:", socket.id);
   });

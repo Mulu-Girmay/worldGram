@@ -20,6 +20,7 @@ const MessageContextMenu = ({
   onPin,
   onCopy,
   onReply,
+  onReact,
   onShare,
   canEdit = false,
   canDelete = false,
@@ -136,6 +137,21 @@ const MessageContextMenu = ({
             </h3>
 
             <div className="space-y-2">
+              {onReact && (
+                <div className="flex items-center justify-center gap-2 border-b border-gray-100 pb-3">
+                  {["👍", "❤️", "🔥", "😂", "😍", "😮"].map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      onClick={() => handleAction(() => onReact(emoji))}
+                      aria-label={`React with ${emoji}`}
+                      className="grid h-9 w-9 place-items-center rounded-full text-lg transition hover:bg-[#eef6e8] active:scale-95"
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                </div>
+              )}
               <button
                 type="button"
                 onClick={() => handleAction(onReply)}

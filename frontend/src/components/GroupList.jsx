@@ -8,7 +8,14 @@ import { selectChats } from "../Redux/chatRedux/chatSelector";
 import { useToast } from "./ToastProvider";
 import { joinGroup } from "../Redux/groupRedux/groupThunk";
 
-const GroupList = ({ group, onOpenChat = null, unreadCount = 0 }) => {
+const formatTime = (value) => {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+};
+
+const GroupList = ({ group, onOpenChat = null, unreadCount = 0, activityAt }) => {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const chats = useSelector(selectChats);
@@ -19,10 +26,6 @@ const GroupList = ({ group, onOpenChat = null, unreadCount = 0 }) => {
       (chat) =>
         String(chat?.groupId?._id || chat?.groupId || "") === String(groupId),
     );
-
-  const memberCount = Array.isArray(group?.members?.members)
-    ? group.members.members.length
-    : 0;
 
   const handleOpenGroupChat = async (e) => {
     e.preventDefault();
@@ -121,7 +124,7 @@ const GroupList = ({ group, onOpenChat = null, unreadCount = 0 }) => {
   return (
     <button
       type="button"
-      className="w-full flex items-center gap-3 rounded-xl border border-transparent bg-transparent px-2 py-2 text-left transition hover:border-[var(--border-color)] hover:bg-white"
+      className="w-full flex items-center gap-3 rounded-xl border border-transparent bg-transparent px-2 py-2 text-left transition hover:border-transparent hover:bg-white"
       onClick={handleOpenGroupChat}
       aria-label={`Open group ${group?.basicInfo?.groupName || "group"}`}
     >
@@ -134,21 +137,17 @@ const GroupList = ({ group, onOpenChat = null, unreadCount = 0 }) => {
           <h3 className="truncate text-sm font-semibold">
             {group?.basicInfo?.groupName || "Unnamed group"}
           </h3>
-          <span className="text-[10px] text-[var(--text-muted)]">group</span>
         </div>
         <p className="truncate text-xs text-[var(--text-muted)]">
           {group?.basicInfo?.description || "No description"}
         </p>
       </div>
 
-      <div className="flex items-center">
-        {Number(unreadCount) > 0 ? (
+      <div className="flex items-center gap-2">
+        <span className="text-[10px] text-[var(--text-muted)]">{formatTime(activityAt)}</span>
+        {Number(unreadCount) > 0 && (
           <span className="rounded-full bg-[#4a7f4a] px-2 py-0.5 text-[10px] font-semibold text-white">
             {unreadCount}
-          </span>
-        ) : (
-          <span className="rounded-full bg-[#4a7f4a] px-2 py-0.5 text-[10px] font-semibold text-white">
-            {memberCount}
           </span>
         )}
       </div>

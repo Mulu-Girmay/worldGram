@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { useSelector } from "react-redux";
 import { selectIsAuthenticated } from "./Redux/userRedux/authSelector";
 import LoadingStream from "./components/LoadingStream";
+import PageLayout from "./components/PageLayout";
 
 const Signup = lazy(() => import("./pages/Signup"));
 const Login = lazy(() => import("./pages/Login"));
@@ -11,8 +12,6 @@ const SideBar = lazy(() => import("./components/SideBar"));
 const Channel = lazy(() => import("./components/Channel"));
 const Chat = lazy(() => import("./components/Chat"));
 const Storycontent = lazy(() => import("./components/Storycontent"));
-const NewChannelForm = lazy(() => import("./components/Channel/NewChannelForm"));
-const NewGroupForm = lazy(() => import("./components/group/NewGroupForm"));
 const MyProfile = lazy(() => import("./components/MyProfile"));
 const JoinChannel = lazy(() => import("./pages/JoinChannel"));
 const JoinGroup = lazy(() => import("./pages/JoinGroup"));
@@ -45,6 +44,12 @@ const AppLoader = () => (
   </div>
 );
 
+const page = (element, variant = "content", inputBorderless = true) => (
+  <PageLayout variant={variant} inputBorderless={inputBorderless}>
+    {element}
+  </PageLayout>
+);
+
 const App = () => {
   return (
     <BrowserRouter>
@@ -58,7 +63,7 @@ const App = () => {
             index
             element={
               <PublicOnlyRoute>
-                <Login />
+                {page(<Login />, "centered", false)}
               </PublicOnlyRoute>
             }
           />
@@ -66,7 +71,7 @@ const App = () => {
             path="/signup"
             element={
               <PublicOnlyRoute>
-                <Signup />
+                {page(<Signup />, "centered", false)}
               </PublicOnlyRoute>
             }
           />
@@ -74,17 +79,17 @@ const App = () => {
             path="/login"
             element={
               <PublicOnlyRoute>
-                <Login />
+                {page(<Login />, "centered", false)}
               </PublicOnlyRoute>
             }
           />
-          <Route path="/join-channel" element={<JoinChannel />} />
-          <Route path="/join-group" element={<JoinGroup />} />
+          <Route path="/join-channel" element={page(<JoinChannel />, "centered")} />
+          <Route path="/join-group" element={page(<JoinGroup />, "centered")} />
           <Route
             path="/home"
             element={
               <ProtectedRoute>
-                <HomePage />
+                {page(<HomePage />, "workspace")}
               </ProtectedRoute>
             }
           />
@@ -92,7 +97,7 @@ const App = () => {
             path="/sidebar"
             element={
               <ProtectedRoute>
-                <SideBar />
+                {page(<SideBar />)}
               </ProtectedRoute>
             }
           />
@@ -100,7 +105,7 @@ const App = () => {
             path="/channel"
             element={
               <ProtectedRoute>
-                <Channel />
+                {page(<Channel />, "workspace")}
               </ProtectedRoute>
             }
           />
@@ -108,7 +113,7 @@ const App = () => {
             path="/chat"
             element={
               <ProtectedRoute>
-                <Chat />
+                {page(<Chat />, "workspace")}
               </ProtectedRoute>
             }
           />
@@ -116,7 +121,7 @@ const App = () => {
             path="/story"
             element={
               <ProtectedRoute>
-                <Storycontent />
+                {page(<Storycontent />, "workspace")}
               </ProtectedRoute>
             }
           />
@@ -124,7 +129,11 @@ const App = () => {
             path="/newchannel"
             element={
               <ProtectedRoute>
-                <NewChannelForm />
+                <Navigate
+                  to="/home"
+                  replace
+                  state={{ openCreationModal: "channel" }}
+                />
               </ProtectedRoute>
             }
           />
@@ -132,7 +141,11 @@ const App = () => {
             path="/newgroup"
             element={
               <ProtectedRoute>
-                <NewGroupForm />
+                <Navigate
+                  to="/home"
+                  replace
+                  state={{ openCreationModal: "group" }}
+                />
               </ProtectedRoute>
             }
           />
@@ -140,7 +153,7 @@ const App = () => {
             path="/myprofile"
             element={
               <ProtectedRoute>
-                <MyProfile />
+                {page(<MyProfile />)}
               </ProtectedRoute>
             }
           />
@@ -148,7 +161,7 @@ const App = () => {
             path="/settings"
             element={
               <ProtectedRoute>
-                <Settings />
+                {page(<Settings />)}
               </ProtectedRoute>
             }
           />
@@ -156,7 +169,7 @@ const App = () => {
             path="/contacts"
             element={
               <ProtectedRoute>
-                <Contacts />
+                {page(<Contacts />)}
               </ProtectedRoute>
             }
           />

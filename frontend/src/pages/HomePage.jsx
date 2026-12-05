@@ -4,7 +4,7 @@ import ContentList from "../components/ContentList";
 import ChannelList from "../components/ChannelList";
 import GroupList from "../components/GroupList";
 import LoadingStream from "../components/LoadingStream";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import {
   getChannelUnreadCount,
@@ -16,7 +16,7 @@ import {
   selectChannelError,
   selectUnreadCountByChannel,
 } from "../Redux/channelRedux/channelSelector";
-import { selectIsAuthenticated } from "../Redux/userRedux/authSelector";
+import { selectIsAuthenticated, selectUser } from "../Redux/userRedux/authSelector";
 import { listChats } from "../Redux/chatRedux/chatThunk";
 import {
   selectChats,
@@ -38,6 +38,9 @@ import { setCurrentChannel } from "../Redux/channelRedux/channelSlice";
 
 const Chat = React.lazy(() => import("../components/Chat"));
 const Channel = React.lazy(() => import("../components/Channel"));
+const SideBar = React.lazy(() => import("../components/SideBar"));
+const NewGroupForm = React.lazy(() => import("../components/group/NewGroupForm"));
+const NewChannelForm = React.lazy(() => import("../components/Channel/NewChannelForm"));
 
 const LIST_REFRESH_MS = 2 * 60 * 1000;
 const UNREAD_REFRESH_MS = 30 * 1000;
@@ -48,7 +51,21 @@ const shouldRefresh = (lastTs, ttlMs) =>
 const HomePage = () => {
   const dispatch = useDispatch();
   const navigate = useNavigate();
+  const location = useLocation();
   const [activeFilter, setActiveFilter] = useState("all");
+  const [searchValue, setSearchValue] = useState("");
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [creationModal, setCreationModal] = useState(null);
+  const [sidebarWidth, setSidebarWidth] = useState(() =>
+    typeof window === "undefined"
+      ? 520
+      : Math.min(
+          650,
+          Math.max(300, Math.min(window.innerWidth * 0.52, window.innerWidth - 404)),
+        ),
+  );
+  const [isResizingSidebar, setIsResizingSidebar] = useState(false);
+  const layoutRef = useRef(null);
   const [isDesktop, setIsDesktop] = useState(
     typeof window !== "undefined"
       ? window.matchMedia("(min-width: 768px)").matches
@@ -66,11 +83,31 @@ const HomePage = () => {
     channels: new Map(),
   });
 
+  useEffect(() => {
+    if (!isResizingSidebar) return undefined;
+    const handlePointerMove = (event) => {
+      const bounds = layoutRef.current?.getBoundingClientRect();
+      if (!bounds) return;
+      const maxWidth = Math.max(300, Math.min(760, bounds.width - 360 - 12));
+      setSidebarWidth(Math.min(maxWidth, Math.max(300, event.clientX - bounds.left)));
+    };
+    const stopResize = () => setIsResizingSidebar(false);
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", stopResize);
+    window.addEventListener("pointercancel", stopResize);
+    return () => {
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", stopResize);
+      window.removeEventListener("pointercancel", stopResize);
+    };
+  }, [isResizingSidebar]);
+
   const channels = useSelector(selectChannels);
   const channelStatus = useSelector(selectChannelStatus);
   const channelError = useSelector(selectChannelError);
   const unreadCountByChannel = useSelector(selectUnreadCountByChannel);
   const isAuthenticated = useSelector(selectIsAuthenticated);
+  const currentUser = useSelector(selectUser);
   const chats = useSelector(selectChats);
   const chatsStatus = useSelector(selectChatsStatus);
   const chatsError = useSelector(selectChatError);
@@ -79,6 +116,32 @@ const HomePage = () => {
   const groupsStatus = useSelector(selectGroupsStatus);
   const groupsError = useSelector(selectGroupError);
   const storiesStatus = useSelector(selectStoriesStatus);
+
+  useEffect(() => {
+    const requestedModal = location.state?.openCreationModal;
+    if (requestedModal !== "group" && requestedModal !== "channel") return;
+    setCreationModal(requestedModal);
+    navigate(location.pathname, { replace: true, state: null });
+  }, [location.key, location.pathname, location.state, navigate]);
+
+  const openCreationModal = (type) => {
+    setIsMenuOpen(false);
+    setCreationModal(type);
+  };
+
+  useEffect(() => {
+    if (!isMenuOpen) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") setIsMenuOpen(false);
+    };
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isMenuOpen]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -174,6 +237,16 @@ const HomePage = () => {
     return () => mql.removeEventListener("change", onChange);
   }, []);
 
+  useEffect(() => {
+    const fitSidebar = () => {
+      const availableWidth = layoutRef.current?.clientWidth || window.innerWidth - 32;
+      const maxWidth = Math.max(300, Math.min(760, availableWidth - 372));
+      setSidebarWidth((width) => Math.min(width, maxWidth));
+    };
+    window.addEventListener("resize", fitSidebar);
+    return () => window.removeEventListener("resize", fitSidebar);
+  }, []);
+
   const visibleChats = useMemo(() => {
     if (activeFilter === "groups" || activeFilter === "channels") return [];
     return (chats || []).filter((chat) => chat?.type === "private");
@@ -188,6 +261,63 @@ const HomePage = () => {
     if (activeFilter === "channels" || activeFilter === "all") return channels;
     return [];
   }, [activeFilter, channels]);
+
+  const normalizedSearch = searchValue.trim().toLowerCase();
+  const filteredChats = visibleChats.filter((chat) => {
+    if (!normalizedSearch) return true;
+    const participant = (chat?.participants || []).find(
+      (entry) => String(entry?._id || entry) !== String(currentUser?._id || currentUser?.id || ""),
+    );
+    const name = `${participant?.identity?.firstName || ""} ${participant?.identity?.lastName || ""} ${participant?.identity?.username || ""}`;
+    const message = chat?.lastMessageId?.content?.text || "";
+    return `${name} ${message}`.toLowerCase().includes(normalizedSearch);
+  });
+  const filteredGroups = visibleGroups.filter((group) =>
+    `${group?.basicInfo?.groupName || ""} ${group?.basicInfo?.description || ""}`
+      .toLowerCase()
+      .includes(normalizedSearch),
+  );
+  const filteredChannels = visibleChannels.filter((channel) =>
+    `${channel?.basicInfo?.name || ""} ${channel?.basicInfo?.description || ""}`
+      .toLowerCase()
+      .includes(normalizedSearch),
+  );
+  const findGroupChat = (groupId) =>
+    (chats || []).find(
+      (chat) =>
+        String(chat?.groupId?._id || chat?.groupId || "") === String(groupId),
+    );
+  const activityTime = (value) => {
+    const timestamp = value ? new Date(value).getTime() : 0;
+    return Number.isFinite(timestamp) ? timestamp : 0;
+  };
+  const allActivityItems = [
+    ...filteredChats.map((chat) => ({
+      kind: "chat",
+      item: chat,
+      activityAt:
+        chat?.lastMessageId?.createdAt || chat?.updatedAt || chat?.createdAt,
+    })),
+    ...filteredGroups.map((group) => {
+      const chat = findGroupChat(group?._id);
+      return {
+        kind: "group",
+        item: group,
+        chat,
+        activityAt:
+          chat?.lastMessageId?.createdAt ||
+          chat?.updatedAt ||
+          group?.updatedAt ||
+          group?.createdAt,
+      };
+    }),
+    ...filteredChannels.map((channel) => ({
+      kind: "channel",
+      item: channel,
+      activityAt:
+        channel?.latestActivityAt || channel?.updatedAt || channel?.createdAt,
+    })),
+  ].sort((a, b) => activityTime(b.activityAt) - activityTime(a.activityAt));
 
   const handlePrivateChatSelect = (chat) => {
     if (!chat?._id) return;
@@ -221,9 +351,18 @@ const HomePage = () => {
 
   return (
     <div className="min-h-screen p-0 md:p-4">
-      <div className="mx-auto grid h-screen max-w-[1400px] grid-cols-1 gap-0 md:h-[calc(100vh-2rem)] md:grid-cols-[390px_1fr] md:gap-3">
-        <aside className="flex min-h-0 flex-col border-r border-[var(--border-color)] bg-[var(--surface-color)] p-3 shadow-[0_12px_30px_rgba(74,127,74,0.12)] md:rounded-2xl md:border">
-          <Nav />
+      <div
+        ref={layoutRef}
+        className={`relative mx-auto grid h-screen max-w-[1400px] grid-cols-1 gap-0 md:h-[calc(100vh-2rem)] md:gap-3 ${isResizingSidebar ? "select-none cursor-col-resize" : ""}`}
+        style={isDesktop ? { gridTemplateColumns: `${sidebarWidth}px minmax(0, 1fr)` } : undefined}
+      >
+        <aside className="relative flex min-h-0 min-w-0 flex-col border-r border-[var(--border-color)] bg-[var(--surface-color)] p-3 shadow-[0_12px_30px_rgba(74,127,74,0.12)] md:rounded-2xl md:border">
+          <Nav
+            onMenuClick={() => setIsMenuOpen(true)}
+            onCreateGroup={() => openCreationModal("group")}
+            onCreateChannel={() => openCreationModal("channel")}
+            onSearchChange={setSearchValue}
+          />
 
           <div className="mt-3 flex items-center gap-2 px-1">
             {[
@@ -237,10 +376,10 @@ const HomePage = () => {
                 onClick={() => setActiveFilter(item.id)}
                 aria-pressed={activeFilter === item.id}
                 aria-label={`Show ${item.label.toLowerCase()} conversations`}
-                className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                className={`rounded-full border px-5 py-2 text-sm font-semibold transition ${
                   activeFilter === item.id
-                    ? "bg-[#4a7f4a] text-white"
-                    : "bg-[#eef6e8] text-[#2f5b2f] hover:bg-[#e2efd8]"
+                    ? "border-[#4a7f4a] bg-[#4a7f4a] text-white shadow-sm"
+                    : "border-[var(--border-color)] bg-white/80 text-[#2f5b2f] hover:bg-[#eef6e8]"
                 }`}
               >
                 {item.label}
@@ -248,50 +387,67 @@ const HomePage = () => {
             ))}
           </div>
 
-          <div className="mt-3 min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-xl border border-[var(--border-color)] bg-white/75 p-2">
-            <div className="my-2 border-t border-[var(--border-color)]" />
-            <div className="mb-2 px-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
-              Conversations
-            </div>
-
-            {chatsStatus === "loading" && (
-              <LoadingStream
-                label="Loading chats"
-                lines={3}
-                className="mb-2 rounded-xl border border-[var(--border-color)] bg-white/80 p-3"
-              />
+          <div className="mt-3 min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain rounded-xl bg-transparent p-0.5">
+            {activeFilter === "all" && (
+              <section className="rounded-2xl border border-[var(--border-color)] bg-white/90 p-2 shadow-sm">
+                {(chatsStatus === "loading" || groupsStatus === "loading" || channelStatus === "loading") && (
+                  <LoadingStream
+                    label="Loading conversations"
+                    lines={3}
+                    className="mb-2 rounded-xl border border-[var(--border-color)] bg-white/80 p-3"
+                  />
+                )}
+                {chatsStatus === "failed" && <p className="px-2 py-2 text-xs text-red-600">{chatsError}</p>}
+                {groupsStatus === "failed" && <p className="px-2 py-2 text-xs text-red-600">{groupsError}</p>}
+                {channelStatus === "failed" && <p className="px-2 py-2 text-xs text-red-600">{channelError}</p>}
+                {allActivityItems.map((entry) => {
+                  if (entry.kind === "chat") {
+                    return (
+                      <ContentList
+                        key={`chat-${entry.item._id}`}
+                        chat={entry.item}
+                        onSelect={handlePrivateChatSelect}
+                        unreadCount={unreadCountByChat?.[entry.item._id] || 0}
+                      />
+                    );
+                  }
+                  if (entry.kind === "group") {
+                    return (
+                      <GroupList
+                        key={`group-${entry.item._id}`}
+                        group={entry.item}
+                        onOpenChat={handleGroupChatSelect}
+                        activityAt={entry.activityAt}
+                        unreadCount={unreadCountByChat?.[entry.chat?._id || ""] || 0}
+                      />
+                    );
+                  }
+                  return (
+                    <ChannelList
+                      key={`channel-${entry.item._id}`}
+                      channel={entry.item}
+                      onSelect={handleChannelSelect}
+                      activityAt={entry.activityAt}
+                      unreadCount={unreadCountByChannel?.[entry.item._id] || 0}
+                    />
+                  );
+                })}
+                {chatsStatus !== "loading" && groupsStatus !== "loading" && channelStatus !== "loading" && allActivityItems.length === 0 && (
+                  <div className="px-2 py-5 text-center text-sm text-[var(--text-muted)]">
+                    <p>{normalizedSearch ? "No matching conversations." : "No conversations yet."}</p>
+                    <button
+                      type="button"
+                      onClick={() => navigate("/contacts")}
+                      className="mt-3 rounded-full border border-[#6fa63a]/30 bg-white px-4 py-2 text-sm font-semibold text-[#2f5b2f] hover:bg-[#f3f8ee]"
+                    >
+                      Find contacts
+                    </button>
+                  </div>
+                )}
+              </section>
             )}
-            {chatsStatus === "failed" && (
-              <p className="px-2 py-2 text-xs text-red-600">{chatsError}</p>
-            )}
-            {visibleChats.map((chat) => (
-              <ContentList
-                key={chat._id}
-                chat={chat}
-                onSelect={handlePrivateChatSelect}
-                unreadCount={unreadCountByChat?.[chat._id] || 0}
-              />
-            ))}
-            {chatsStatus !== "loading" && visibleChats.length === 0 && (
-              <div className="rounded-lg border border-[var(--border-color)] bg-[var(--surface-muted)] p-2 text-xs">
-                <p className="text-[var(--text-muted)]">
-                  No private chats yet.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => navigate("/contacts")}
-                  className="mt-1 rounded-md border border-[#6fa63a]/25 bg-white px-2 py-1 text-[11px] font-semibold text-[#2f5b2f]"
-                >
-                  Find contacts
-                </button>
-              </div>
-            )}
 
-            <div className="my-2 border-t border-[var(--border-color)]" />
-            <div className="mb-2 px-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
-              Groups
-            </div>
-
+            {activeFilter === "groups" && <section className="rounded-2xl border border-[var(--border-color)] bg-white/90 p-2 shadow-sm">
             {groupsStatus === "loading" && (
               <LoadingStream
                 label="Loading groups"
@@ -302,11 +458,12 @@ const HomePage = () => {
             {groupsStatus === "failed" && (
               <p className="px-2 py-2 text-xs text-red-600">{groupsError}</p>
             )}
-            {visibleGroups.map((group) => (
+            {filteredGroups.map((group) => (
               <GroupList
                 key={group._id}
                 group={group}
                 onOpenChat={handleGroupChatSelect}
+                activityAt={findGroupChat(group?._id)?.lastMessageId?.createdAt || findGroupChat(group?._id)?.updatedAt || group?.updatedAt || group?.createdAt}
                 unreadCount={
                   unreadCountByChat?.[
                     (chats || []).find(
@@ -318,24 +475,21 @@ const HomePage = () => {
                 }
               />
             ))}
-            {groupsStatus !== "loading" && visibleGroups.length === 0 && (
-              <div className="rounded-lg border border-[var(--border-color)] bg-[var(--surface-muted)] p-2 text-xs">
-                <p className="text-[var(--text-muted)]">No groups available.</p>
+            {groupsStatus !== "loading" && filteredGroups.length === 0 && (
+              <div className="px-2 py-5 text-center text-sm text-[var(--text-muted)]">
+                <p>{normalizedSearch ? "No matching groups." : "No groups available."}</p>
                 <button
                   type="button"
-                  onClick={() => navigate("/newgroup")}
-                  className="mt-1 rounded-md border border-[#6fa63a]/25 bg-white px-2 py-1 text-[11px] font-semibold text-[#2f5b2f]"
+                  onClick={() => openCreationModal("group")}
+                  className="mt-3 rounded-full border border-[#6fa63a]/30 bg-white px-4 py-2 text-sm font-semibold text-[#2f5b2f] hover:bg-[#f3f8ee]"
                 >
                   Create group
                 </button>
               </div>
             )}
+            </section>}
 
-            <div className="my-2 border-t border-[var(--border-color)]" />
-            <div className="mb-2 px-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
-              Channels
-            </div>
-
+            {activeFilter === "channels" && <section className="rounded-2xl border border-[var(--border-color)] bg-white/90 p-2 shadow-sm">
             {channelStatus === "loading" && (
               <LoadingStream
                 label="Loading channels"
@@ -346,32 +500,56 @@ const HomePage = () => {
             {channelStatus === "failed" && (
               <p className="px-2 py-2 text-xs text-red-600">{channelError}</p>
             )}
-            {visibleChannels.map((channel) => (
+            {filteredChannels.map((channel) => (
               <ChannelList
                 key={channel._id}
                 channel={channel}
                 onSelect={handleChannelSelect}
+                activityAt={channel?.latestActivityAt || channel?.updatedAt || channel?.createdAt}
                 unreadCount={unreadCountByChannel?.[channel._id] || 0}
               />
             ))}
-            {channelStatus !== "loading" && visibleChannels.length === 0 && (
-              <div className="rounded-lg border border-[var(--border-color)] bg-[var(--surface-muted)] p-2 text-xs">
-                <p className="text-[var(--text-muted)]">
-                  No channels available.
-                </p>
+            {channelStatus !== "loading" && filteredChannels.length === 0 && (
+              <div className="px-2 py-5 text-center text-sm text-[var(--text-muted)]">
+                <p>{normalizedSearch ? "No matching channels." : "No channels available."}</p>
                 <button
                   type="button"
-                  onClick={() => navigate("/newchannel")}
-                  className="mt-1 rounded-md border border-[#6fa63a]/25 bg-white px-2 py-1 text-[11px] font-semibold text-[#2f5b2f]"
+                  onClick={() => openCreationModal("channel")}
+                  className="mt-3 rounded-full border border-[#6fa63a]/30 bg-white px-4 py-2 text-sm font-semibold text-[#2f5b2f] hover:bg-[#f3f8ee]"
                 >
                   Create channel
                 </button>
               </div>
             )}
+            </section>}
           </div>
+          <button
+            type="button"
+            role="separator"
+            aria-label="Resize sidebar"
+            aria-orientation="vertical"
+            aria-valuemin={300}
+            aria-valuemax={760}
+            aria-valuenow={sidebarWidth}
+            tabIndex={0}
+            onPointerDown={(event) => {
+              event.preventDefault();
+              setIsResizingSidebar(true);
+            }}
+            onKeyDown={(event) => {
+              if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+              event.preventDefault();
+              const direction = event.key === "ArrowRight" ? 1 : -1;
+              setSidebarWidth((width) => {
+                const maxWidth = Math.max(300, Math.min(760, (layoutRef.current?.clientWidth || window.innerWidth) - 372));
+                return Math.min(maxWidth, Math.max(300, width + direction * 20));
+              });
+            }}
+            className="absolute right-[-8px] top-0 z-20 hidden h-full w-4 cursor-col-resize touch-none items-center justify-center bg-transparent outline-none after:h-12 after:w-1 after:rounded-full after:bg-transparent hover:after:bg-[#6fa63a]/50 focus-visible:after:bg-[#4a7f4a] md:flex"
+          />
         </aside>
 
-        <main className="hidden min-h-0 bg-[var(--surface-color)] shadow-[0_12px_30px_rgba(74,127,74,0.12)] md:flex md:flex-col md:rounded-2xl md:border md:border-[var(--border-color)]">
+        <main className="chat-wallpaper hidden min-h-0 shadow-[0_12px_30px_rgba(74,127,74,0.12)] md:flex md:flex-col md:rounded-2xl md:border md:border-[var(--border-color)]">
           {selectedPane.type === "chat" && selectedPane.id ? (
             <React.Suspense
               fallback={
@@ -405,49 +583,39 @@ const HomePage = () => {
               </div>
             </React.Suspense>
           ) : (
-            <>
-              <div className="border-b border-[var(--border-color)] px-6 py-4">
-                <h1 className="text-lg font-semibold">Telegram Workspace</h1>
-                <p className="text-sm text-[var(--text-muted)]">
-                  Select a conversation from the left panel to start messaging.
-                </p>
-              </div>
-
-              <div className="grid flex-1 place-items-center p-8">
-                <div className="max-w-[520px] rounded-2xl border border-[var(--border-color)] bg-white p-6 text-center">
-                  <p className="text-sm font-semibold text-[#2f5b2f]">
-                    Quick summary
-                  </p>
-                  <div className="mt-4 grid grid-cols-3 gap-3 text-xs">
-                    <div className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-muted)] p-3">
-                      <p className="text-[var(--text-muted)]">Chats</p>
-                      <p className="mt-1 text-base font-semibold">
-                        {
-                          (chats || []).filter(
-                            (chat) => chat?.type === "private",
-                          ).length
-                        }
-                      </p>
-                    </div>
-                    <div className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-muted)] p-3">
-                      <p className="text-[var(--text-muted)]">Groups</p>
-                      <p className="mt-1 text-base font-semibold">
-                        {groups.length}
-                      </p>
-                    </div>
-                    <div className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-muted)] p-3">
-                      <p className="text-[var(--text-muted)]">Channels</p>
-                      <p className="mt-1 text-base font-semibold">
-                        {channels.length}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </>
+            <div className="flex-1" aria-label="Select a conversation to begin" />
           )}
         </main>
       </div>
+      {isMenuOpen && (
+        <div className="fixed inset-0 z-[100] flex" role="presentation">
+          <button
+            type="button"
+            className="absolute inset-0 bg-black/35 backdrop-blur-[1px]"
+            aria-label="Close menu"
+            onClick={() => setIsMenuOpen(false)}
+          />
+          <div
+            className="relative z-10 ml-0 h-full w-[min(22rem,calc(100vw-1rem))] max-w-full animate-[drawer-in_180ms_ease-out] shadow-2xl md:ml-[max(1rem,calc((100vw-1400px)/2+1rem))]"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Main menu"
+          >
+            <SideBar
+              overlay
+              onClose={() => setIsMenuOpen(false)}
+              onCreateGroup={() => openCreationModal("group")}
+              onCreateChannel={() => openCreationModal("channel")}
+            />
+          </div>
+        </div>
+      )}
+      {creationModal === "group" && (
+        <NewGroupForm onClose={() => setCreationModal(null)} />
+      )}
+      {creationModal === "channel" && (
+        <NewChannelForm onClose={() => setCreationModal(null)} />
+      )}
     </div>
   );
 };

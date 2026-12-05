@@ -6,7 +6,7 @@ services:
   - type: web
     name: worldgram-backend
     env: node
-    branch: main
+    branch: master
     plan: free
     buildCommand: cd backend && npm install
     startCommand: cd backend && npm start

@@ -20,7 +20,7 @@ import { selectUser } from "../Redux/userRedux/authSelector";
 import { resolveMediaUrl } from "../utils/media";
 import { useToast } from "./ToastProvider";
 
-const Nav = () => {
+const Nav = ({ onMenuClick, onCreateGroup, onCreateChannel, onSearchChange }) => {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const { error: toastError } = useToast();
@@ -88,9 +88,10 @@ const Nav = () => {
       <div className="flex items-center gap-2 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-color)] px-3 py-3 shadow-sm">
         <button
           type="button"
-          onClick={() => goTo("/sidebar")}
+          onClick={onMenuClick || (() => goTo("/sidebar"))}
           className="grid h-9 w-9 place-items-center rounded-xl border border-[var(--border-color)] bg-white p-0 text-[#2f5b2f] transition-all duration-200 hover:-translate-y-0.5 hover:scale-105 hover:shadow-sm active:scale-95"
           aria-label="Open menu"
+          aria-haspopup="dialog"
         >
           <Menu size={16} />
         </button>
@@ -221,7 +222,8 @@ const Nav = () => {
         <input
           type="text"
           placeholder="Search"
-          aria-label="Search conversations and stories"
+          aria-label="Search conversations, groups, and channels"
+          onChange={(event) => onSearchChange?.(event.target.value)}
           className="w-full rounded-xl border border-[var(--border-color)] bg-white py-2 pl-9 pr-3 text-sm outline-none transition-all duration-200 focus:border-[#4a7f4a] focus:ring-2 focus:ring-[#6fa63a]/20"
         />
       </div>
@@ -229,7 +231,7 @@ const Nav = () => {
       <div className="grid grid-cols-3 gap-2">
         <button
           type="button"
-          onClick={() => goTo("/newgroup")}
+          onClick={() => (onCreateGroup ? onCreateGroup() : goTo("/newgroup"))}
           className="flex items-center justify-center gap-1 rounded-xl border border-[var(--border-color)] bg-white p-2 text-xs font-semibold text-[#2f5b2f] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-sm active:scale-95"
         >
           <Users size={14} />
@@ -237,7 +239,9 @@ const Nav = () => {
         </button>
         <button
           type="button"
-          onClick={() => goTo("/newchannel")}
+          onClick={() =>
+            onCreateChannel ? onCreateChannel() : goTo("/newchannel")
+          }
           className="flex items-center justify-center gap-1 rounded-xl border border-[var(--border-color)] bg-white p-2 text-xs font-semibold text-[#2f5b2f] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-sm active:scale-95"
         >
           <Megaphone size={14} />

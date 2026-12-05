@@ -373,10 +373,12 @@ exports.getGroupById = async (req, res) => {
 exports.listGroups = async (req, res) => {
   try {
     const limit = parseLimit(req.query.limit);
-    const query = {
-      $or: [{ "settings.isPublic": true }, { "members.members": req.userId }],
-    };
     const search = String(req.query.q || "").trim();
+    // The default list is the user's joined groups. Public groups remain
+    // discoverable through an explicit search and can be joined from there.
+    const query = search.length >= 2
+      ? { $or: [{ "settings.isPublic": true }, { "members.members": req.userId }] }
+      : { "members.members": req.userId };
     if (search.length >= 2) {
       query["basicInfo.groupName"] = {
         $regex: escapeRegex(search),

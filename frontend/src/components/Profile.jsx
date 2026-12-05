@@ -50,6 +50,7 @@ const ProfileNav = ({
   onProfileClick = null,
   onSearchClick = null,
   onMoreClick = null,
+  className = "",
 }) => {
   const navigate = useNavigate();
 
@@ -58,7 +59,7 @@ const ProfileNav = ({
     navigate(backPath);
   };
   return (
-    <div className="flex items-center justify-between rounded-2xl border border-[#6fa63a]/25 bg-[#f3f9ee] px-2 py-1 text-[rgba(23,3,3,0.87)] shadow-[0_10px_30px_rgba(74,127,74,0.12)]">
+    <div className={`flex items-center justify-between rounded-2xl border border-[#6fa63a]/25 bg-[#f3f9ee] px-2 py-1 text-[rgba(23,3,3,0.87)] shadow-[0_10px_30px_rgba(74,127,74,0.12)] ${className}`}>
       <button
         type="button"
         aria-label="Go back"

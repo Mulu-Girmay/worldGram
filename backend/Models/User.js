@@ -53,6 +53,7 @@ const userSchema = new mongoose.Schema(
       twoFactorEnabled: { type: Boolean, default: false },
       blockedUsers: { type: Array },
     },
+    presenceSocketCount: { type: Number, default: 0, select: false },
     Relations: {
       contacts: { type: Array },
       SavedMessagesChatId: { type: Array },

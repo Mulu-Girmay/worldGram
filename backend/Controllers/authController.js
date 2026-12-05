@@ -12,15 +12,21 @@ exports.refresh = async (req, res) => {
   try {
     const decoded = jwt.verify(token, process.env.JWT_REFRESH_SECRET);
 
-    const user = await User.findById(decoded.userId);
-
-    if (!user || user?.identity?.refreshToken !== token) {
-      return res.sendStatus(403);
-    }
-
-    const newAccess = generateAccessToken(user._id);
+    const newRefresh = generateRefreshToken(decoded.userId);
+    const newAccess = generateAccessToken(decoded.userId);
+    const user = await User.findOneAndUpdate(
+      { _id: decoded.userId, "identity.refreshToken": token },
+      { $set: { "identity.refreshToken": newRefresh } },
+      { new: true },
+    );
+    if (!user) return res.sendStatus(403);
 
     const isProd = process.env.NODE_ENV === "production";
+    res.cookie("refreshToken", newRefresh, {
+      httpOnly: true,
+      secure: isProd,
+      sameSite: isProd ? "none" : "lax",
+    });
     res.cookie("accessToken", newAccess, {
       httpOnly: true,
       secure: isProd,
@@ -44,9 +50,13 @@ exports.logout = async (req, res) => {
 
     const decoded = jwt.verify(token, process.env.JWT_REFRESH_SECRET);
 
-    await User.findByIdAndUpdate(decoded.userId, {
-      "identity.refreshToken": null,
-    });
+    const user = await User.findOneAndUpdate(
+      { _id: decoded.userId, "identity.refreshToken": token },
+      { $set: { "identity.refreshToken": null } },
+    );
+    if (!user) {
+      return res.status(401).json({ message: "Invalid refresh token" });
+    }
 
     res.clearCookie("refreshToken", {
       httpOnly: true,

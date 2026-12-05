@@ -36,9 +36,7 @@ const ContentList = ({ chat, onSelect = null, unreadCount = 0 }) => {
     ? `${otherParticipant?.identity?.firstName || ""} ${otherParticipant?.identity?.lastName || ""}`.trim() ||
       otherParticipant?.identity?.username ||
       "Unknown user"
-    : chat?.type === "group"
-      ? "Group chat"
-      : "Direct chat";
+    : "Unknown user";
 
   const avatarUrl = resolveProfileUrl(otherParticipant?.identity?.profileUrl);
   const initials = toInitials(displayName || "U");
@@ -65,7 +63,7 @@ const ContentList = ({ chat, onSelect = null, unreadCount = 0 }) => {
       type="button"
       onClick={handleChat}
       aria-label={`Open chat with ${displayName}`}
-      className="w-full flex items-center gap-3 rounded-xl border border-transparent bg-transparent px-2 py-2 text-left transition hover:border-[var(--border-color)] hover:bg-white"
+      className="w-full flex items-center gap-3 rounded-xl border border-transparent bg-transparent px-2 py-2 text-left transition hover:border-transparent hover:bg-white"
     >
       {avatarUrl ? (
         <div className="relative">

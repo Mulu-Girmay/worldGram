@@ -12,6 +12,7 @@ import {
   Settings,
   Settings2,
   LogOutIcon,
+  X,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -54,7 +55,12 @@ const CONTACT_REFRESH_MS = 2 * 60 * 1000;
 const shouldRefresh = (lastTs, ttlMs) =>
   Date.now() - Number(lastTs || 0) >= ttlMs;
 
-const SideBar = () => {
+const SideBar = ({
+  overlay = false,
+  onClose,
+  onCreateGroup,
+  onCreateChannel,
+}) => {
   const navigate = useNavigate();
   const isAuthenticated = useSelector(selectIsAuthenticated);
   const currentUser = useSelector(selectUser);
@@ -224,11 +230,13 @@ const SideBar = () => {
   };
   const handleNewChannel = (e) => {
     e.preventDefault();
-    navigate("/newchannel");
+    if (onCreateChannel) onCreateChannel();
+    else navigate("/newchannel");
   };
   const handleNewGroup = (e) => {
     e.preventDefault();
-    navigate("/newgroup");
+    if (onCreateGroup) onCreateGroup();
+    else navigate("/newgroup");
   };
   const handleProfile = (e) => {
     e.preventDefault();
@@ -240,7 +248,20 @@ const SideBar = () => {
   };
   return (
     <>
-      <aside className="w-full h-screen max-w-[320px] rounded-2xl border border-[#6fa63a]/25 bg-[#f3f9ee] p-4 text-[rgba(23,3,3,0.87)] shadow-[0_10px_30px_rgba(74,127,74,0.12)]">
+      <aside className={`flex h-full w-full flex-col overflow-y-auto border border-[#6fa63a]/25 bg-[#f3f9ee] p-4 text-[rgba(23,3,3,0.87)] shadow-[0_10px_30px_rgba(74,127,74,0.12)] ${overlay ? "rounded-r-2xl" : "max-w-[320px] rounded-2xl"}`}>
+        {overlay && (
+          <div className="mb-3 flex items-center justify-between">
+            <span className="text-sm font-semibold text-[#2f5b2f]">Menu</span>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close menu"
+              className="grid h-9 w-9 place-items-center rounded-xl border border-[var(--border-color)] bg-white text-[#2f5b2f] hover:bg-[#eef6e8]"
+            >
+              <X size={18} />
+            </button>
+          </div>
+        )}
         <Profile />
 
         <div className="mt-4 space-y-1">

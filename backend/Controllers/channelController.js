@@ -502,18 +502,27 @@ exports.getChannelById = async (req, res) => {
 
 exports.listChannels = async (req, res) => {
   try {
-    const { cursor, q } = req.query;
+    const { cursor } = req.query;
+    const search = String(req.query.q || "").trim();
     const limit = parseLimit(req.query.limit);
-    const query = {
-      $or: [
-        { "settings.isPublic": true },
-        { "ownership.ownerId": req.userId },
-        { "ownership.admins": req.userId },
-        { "audience.subscribers": req.userId },
-      ],
-    };
-    if (q) {
-      query["basicInfo.name"] = { $regex: escapeRegex(q), $options: "i" };
+    const query = search.length >= 2
+      ? {
+          $or: [
+            { "settings.isPublic": true },
+            { "ownership.ownerId": req.userId },
+            { "ownership.admins": req.userId },
+            { "audience.subscribers": req.userId },
+          ],
+        }
+      : {
+          $or: [
+            { "ownership.ownerId": req.userId },
+            { "ownership.admins": req.userId },
+            { "audience.subscribers": req.userId },
+          ],
+        };
+    if (search.length >= 2) {
+      query["basicInfo.name"] = { $regex: escapeRegex(search), $options: "i" };
     }
     if (cursor && mongoose.Types.ObjectId.isValid(cursor)) {
       query._id = { $lt: cursor };
@@ -523,10 +532,33 @@ exports.listChannels = async (req, res) => {
       .sort({ _id: -1 })
       .limit(limit)
       .lean();
+    const channelIds = channels.map((channel) => channel._id);
+    const latestPosts = channelIds.length
+      ? await ChannelPost.aggregate([
+          { $match: { channelId: { $in: channelIds } } },
+          { $sort: { createdAt: -1 } },
+          {
+            $group: {
+              _id: "$channelId",
+              createdAt: { $first: "$createdAt" },
+            },
+          },
+        ])
+      : [];
+    const latestPostByChannel = new Map(
+      latestPosts.map((post) => [String(post._id), post.createdAt]),
+    );
+    const items = channels.map((channel) => ({
+      ...channel,
+      latestActivityAt:
+        latestPostByChannel.get(String(channel._id)) ||
+        channel.updatedAt ||
+        channel.createdAt,
+    }));
     const nextCursor =
       channels.length === limit ? channels[channels.length - 1]._id : null;
 
-    res.json({ data: { items: channels, nextCursor } });
+    res.json({ data: { items, nextCursor } });
   } catch (error) {
     res.status(500).json({ err: "Failed to list channels" });
   }
