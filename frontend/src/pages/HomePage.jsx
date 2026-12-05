@@ -4,6 +4,8 @@ import ContentList from "../components/ContentList";
 import ChannelList from "../components/ChannelList";
 import GroupList from "../components/GroupList";
 import LoadingStream from "../components/LoadingStream";
+import EmptyState from "../components/EmptyState";
+import { MessageCircle, UsersRound, Megaphone, Search } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import {
@@ -442,16 +444,14 @@ const HomePage = () => {
                   );
                 })}
                 {chatsStatus !== "loading" && groupsStatus !== "loading" && channelStatus !== "loading" && allActivityItems.length === 0 && (
-                  <div className="px-2 py-5 text-center text-sm text-[var(--text-muted)]">
-                    <p>{normalizedSearch ? "No matching conversations." : "No conversations yet."}</p>
-                    <button
-                      type="button"
-                      onClick={() => openCreationModal("contacts")}
-                      className="mt-3 rounded-full border border-[#6fa63a]/30 bg-white px-4 py-2 text-sm font-semibold text-[#2f5b2f] hover:bg-[#f3f8ee]"
-                    >
-                      Find contacts
-                    </button>
-                  </div>
+                  <EmptyState
+                    icon={normalizedSearch ? Search : MessageCircle}
+                    title={normalizedSearch ? "No matching conversations" : "No conversations yet"}
+                    description={normalizedSearch ? "Try a different name or message." : "Find someone to start a private conversation."}
+                    actionLabel={normalizedSearch ? undefined : "Find contacts"}
+                    onAction={() => openCreationModal("contacts")}
+                    className="min-h-52"
+                  />
                 )}
               </section>
             )}
@@ -485,16 +485,13 @@ const HomePage = () => {
               />
             ))}
             {groupsStatus !== "loading" && filteredGroups.length === 0 && (
-              <div className="px-2 py-5 text-center text-sm text-[var(--text-muted)]">
-                <p>{normalizedSearch ? "No matching groups." : "No groups available."}</p>
-                <button
-                  type="button"
-                  onClick={() => openCreationModal("group")}
-                  className="mt-3 rounded-full border border-[#6fa63a]/30 bg-white px-4 py-2 text-sm font-semibold text-[#2f5b2f] hover:bg-[#f3f8ee]"
-                >
-                  Create group
-                </button>
-              </div>
+              <EmptyState
+                icon={normalizedSearch ? Search : UsersRound}
+                title={normalizedSearch ? "No matching groups" : "No groups yet"}
+                description={normalizedSearch ? "Try another search." : "Create a group to bring a conversation together."}
+                actionLabel={normalizedSearch ? undefined : "Create group"}
+                onAction={() => openCreationModal("group")}
+              />
             )}
             </section>}
 
@@ -519,16 +516,13 @@ const HomePage = () => {
               />
             ))}
             {channelStatus !== "loading" && filteredChannels.length === 0 && (
-              <div className="px-2 py-5 text-center text-sm text-[var(--text-muted)]">
-                <p>{normalizedSearch ? "No matching channels." : "No channels available."}</p>
-                <button
-                  type="button"
-                  onClick={() => openCreationModal("channel")}
-                  className="mt-3 rounded-full border border-[#6fa63a]/30 bg-white px-4 py-2 text-sm font-semibold text-[#2f5b2f] hover:bg-[#f3f8ee]"
-                >
-                  Create channel
-                </button>
-              </div>
+              <EmptyState
+                icon={normalizedSearch ? Search : Megaphone}
+                title={normalizedSearch ? "No matching channels" : "No channels yet"}
+                description={normalizedSearch ? "Try another search." : "Create a channel to share updates with subscribers."}
+                actionLabel={normalizedSearch ? undefined : "Create channel"}
+                onAction={() => openCreationModal("channel")}
+              />
             )}
             </section>}
           </div>
@@ -592,7 +586,14 @@ const HomePage = () => {
               </div>
             </React.Suspense>
           ) : (
-            <div className="flex-1" aria-label="Select a conversation to begin" />
+            <EmptyState
+              icon={MessageCircle}
+              title="Select a chat to view the conversation"
+              description="Choose a conversation from the list, or find a contact to start chatting."
+              actionLabel="Find contacts"
+              onAction={() => openCreationModal("contacts")}
+              className="flex-1"
+            />
           )}
         </main>
       </div>

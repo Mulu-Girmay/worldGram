@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useRef } from "react";
-import { MessageSquare, Eye, MoreVertical } from "lucide-react";
-import MessageContextMenu from "./MessageContextMenu";
+import {
+  MessageSquare, Eye, MoreVertical, Send, Copy, Edit2, Forward,
+  Pin, Reply, Share2, Trash2,
+} from "lucide-react";
 import Reaction from "./Reaction";
 import { useSelector } from "react-redux";
 import { useToast } from "./ToastProvider";
-import { resolveMediaUrl } from "../utils/media";
+import { resolveMediaUrl, resolveProfileUrl, toInitials } from "../utils/media";
 
 const QUICK_REACTIONS = ["👍", "❤️", "🔥", "😂", "😍", "😮"];
 
@@ -67,6 +69,7 @@ const ChannelPostCard = ({
   const [displayComments, setDisplayComments] = useState(post?.comments || []);
   const postRef = useRef(null);
   const commentInputRef = useRef(null);
+  const menuRef = useRef(null);
   const {
     success: toastSuccess,
     error: toastError,
@@ -116,6 +119,22 @@ const ChannelPostCard = ({
   useEffect(() => {
     setDisplayComments(post?.comments || []);
   }, [post?._id, post?.comments]);
+
+  useEffect(() => {
+    if (!showMenu) return undefined;
+    const handlePointerDown = (event) => {
+      if (!menuRef.current?.contains(event.target)) setShowMenu(false);
+    };
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") setShowMenu(false);
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [showMenu]);
 
   const handleEdit = async () => {
     setEditError("");
@@ -388,32 +407,67 @@ const ChannelPostCard = ({
   const ch = channel || {};
   const mediaInfo = resolveMediaInfo(post.media);
   const mediaIsVideo = String(mediaInfo?.type || "").toLowerCase().includes("video");
-  const authorName = `${post?.authorId?.identity?.firstName || ""} ${post?.authorId?.identity?.lastName || ""}`.trim() || post?.authorId?.identity?.username || ch?.basicInfo?.name || "Channel";
+  const author = post?.authorId;
+  const authorIdentity = author?.identity || author || {};
+  const authorName = `${authorIdentity?.firstName || ""} ${authorIdentity?.lastName || ""}`.trim() || authorIdentity?.username || ch?.basicInfo?.name || "Channel";
+  const authorAvatar = resolveProfileUrl(authorIdentity?.profileUrl);
+  const authorSignature = signature?.show ? signature?.title || "Channel admin" : ch?.basicInfo?.name || "Channel";
   const reactionOptions = allowedReactions?.length
     ? allowedReactions
     : QUICK_REACTIONS;
+  const hasCurrentUserReaction = (reaction) =>
+    (reaction?.reactors || []).some((id) => (id?.toString?.() || String(id)) === currentUserId);
+  const actionItems = [
+    ...(commentsEnabled && onReply ? [{ label: "Reply", icon: Reply, onClick: handleReply }] : []),
+    ...(!contentProtection && onCopy ? [{ label: "Copy text", icon: Copy, onClick: handleCopy }] : []),
+    ...(!contentProtection && onForward ? [{ label: "Forward", icon: Forward, onClick: handleForward }] : []),
+    ...(canPin && onPin ? [{ label: "Pin post", icon: Pin, onClick: handlePin }] : []),
+    ...(!contentProtection && onShare ? [{ label: "Share", icon: Share2, onClick: handleShare }] : []),
+    ...(canEdit && onEdit ? [{ label: "Edit", icon: Edit2, onClick: handleEdit }] : []),
+    ...(canDelete && onDelete ? [{ label: "Delete", icon: Trash2, onClick: handleDelete, danger: true }] : []),
+  ];
   return (
     <div
       ref={postRef}
-      className="w-full rounded-2xl border border-[#6fa63a]/20 bg-white/95 p-4 text-[rgba(23,3,3,0.87)] shadow-[0_8px_24px_rgba(47,91,47,0.07)] transition-shadow duration-200 hover:shadow-[0_12px_30px_rgba(47,91,47,0.12)] sm:p-5"
+      className="relative mx-auto w-full max-w-3xl rounded-2xl border border-[#6fa63a]/15 bg-white p-3.5 text-[rgba(23,3,3,0.87)] sm:p-5"
     >
       <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0"><p className="truncate text-sm font-semibold text-[#2f5b2f]">{authorName}</p><p className="truncate text-[11px] text-[var(--text-muted)]">{ch?.basicInfo?.name || "Channel"}</p></div>
-        {post?.isSilent && (
-          <span className="text-[10px] text-[rgba(23,3,3,0.65)]">Silent</span>
-        )}
+        <div className="flex min-w-0 items-center gap-3">
+          {authorAvatar ? (
+            <img src={authorAvatar} alt="" className="h-10 w-10 shrink-0 rounded-full object-cover" />
+          ) : (
+            <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#edf6e8] text-xs font-semibold text-[#2f5b2f]">{toInitials(authorName)}</span>
+          )}
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold text-[#243d27]">{authorName}</p>
+            <p className="truncate text-xs text-[var(--text-muted)]">{authorSignature}</p>
+          </div>
+          {post?.isSilent && <span className="shrink-0 rounded-full bg-[#f3f7ef] px-2 py-1 text-[10px] text-[#647260]">Silent</span>}
+        </div>
+        <div ref={menuRef} className="relative shrink-0">
+          <button type="button" aria-label="Post actions" aria-haspopup="menu" aria-expanded={showMenu} onClick={() => setShowMenu((open) => !open)} className="grid h-9 w-9 place-items-center rounded-full text-[#647260] transition hover:bg-[#f2f7ee] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#4a7f4a]">
+            <MoreVertical size={19} />
+          </button>
+          {showMenu && (
+            <div role="menu" aria-label="Post actions" className="absolute right-0 top-10 z-30 max-h-[min(70vh,28rem)] w-[min(13rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-[#6fa63a]/20 bg-white p-1.5 shadow-xl">
+              {actionItems.length ? actionItems.map(({ label, icon: Icon, onClick, danger }, index) => (
+                <React.Fragment key={label}>
+                  {danger && index > 0 && <div className="my-1 border-t border-[#6fa63a]/15" />}
+                  <button type="button" role="menuitem" onClick={() => { setShowMenu(false); onClick(); }} className={`flex min-h-10 w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm transition hover:bg-[#f4f8f1] ${danger ? "text-red-600 hover:bg-red-50" : "text-[#344535]"}`}>
+                    <Icon size={16} aria-hidden="true" />{label}
+                  </button>
+                </React.Fragment>
+              )) : <p className="px-3 py-2 text-xs text-[var(--text-muted)]">No actions available</p>}
+            </div>
+          )}
+        </div>
       </div>
-      {signature?.show && (
-        <p className="mt-1 text-[11px] text-[rgba(23,3,3,0.65)]">
-          {signature?.title || "Channel admin"}
-        </p>
-      )}
 
       {mediaInfo?.src && (
         mediaIsVideo ? (
-          <video src={mediaInfo.src} controls playsInline className="mt-4 max-h-[520px] w-full rounded-2xl border border-[#6fa63a]/15 bg-black" onContextMenu={(e) => { if (contentProtection) e.preventDefault(); }} />
+          <video src={mediaInfo.src} controls playsInline className="mt-4 max-h-[min(70vh,40rem)] w-full rounded-xl bg-black object-contain" onContextMenu={(e) => { if (contentProtection) e.preventDefault(); }} />
         ) : (
-          <img src={mediaInfo.src} alt="Channel post attachment" className="mt-4 max-h-[520px] w-full rounded-2xl border border-[#6fa63a]/15 object-cover" draggable={false} onContextMenu={(e) => { if (contentProtection) e.preventDefault(); }} />
+          <img src={mediaInfo.src} alt="Channel post attachment" className="mt-4 max-h-[min(70vh,40rem)] w-full rounded-xl object-contain" draggable={false} onContextMenu={(e) => { if (contentProtection) e.preventDefault(); }} />
         )
       )}
       {isEditing ? (
@@ -421,7 +475,7 @@ const ChannelPostCard = ({
           <textarea
             value={editText}
             onChange={(e) => setEditText(e.target.value)}
-            className="min-h-[110px] w-full resize-y rounded-2xl border border-[#6fa63a]/20 bg-[#f8fbf5] px-4 py-3 text-sm leading-6 outline-none transition focus:border-[#4a7f4a]/60 focus:bg-white focus:ring-2 focus:ring-[#6fa63a]/10"
+            className="min-h-[110px] w-full resize-y rounded-xl border border-[#6fa63a]/20 bg-[#f8fbf5] px-3.5 py-3 text-sm leading-6 outline-none transition focus:border-[#4a7f4a]/60 focus:bg-white"
             placeholder="Edit post..."
             disabled={editSaving}
           />
@@ -431,7 +485,7 @@ const ChannelPostCard = ({
               type="button"
               onClick={handleSaveEdit}
               disabled={editSaving || !editText.trim()}
-              className="rounded-md bg-[#4a7f4a] px-3 py-1.5 text-xs text-white disabled:opacity-60"
+              className="min-h-9 rounded-full bg-[#4a7f4a] px-4 py-2 text-xs font-semibold text-white disabled:opacity-60"
             >
               {editSaving ? "Saving..." : "Save"}
             </button>
@@ -439,22 +493,22 @@ const ChannelPostCard = ({
               type="button"
               onClick={handleCancelEdit}
               disabled={editSaving}
-              className="rounded-md border border-[#6fa63a]/35 px-3 py-1.5 text-xs text-[#2f5b2f] hover:bg-[#f3f9ee] disabled:opacity-60"
+              className="min-h-9 rounded-full border border-[#6fa63a]/35 px-4 py-2 text-xs font-semibold text-[#2f5b2f] hover:bg-[#f3f9ee] disabled:opacity-60"
             >
               Cancel
             </button>
           </div>
         </div>
       ) : (
-        <p className="mt-4 whitespace-pre-wrap break-words text-[15px] leading-7 text-[rgba(23,3,3,0.87)]">
+        <p className="mt-4 whitespace-pre-wrap break-words text-[15px] leading-7 text-[rgba(23,3,3,0.87)] sm:text-base">
           {post.text || ""}
         </p>
       )}
 
-      <div className="mt-3 flex items-center justify-between text-xs text-[rgba(23,3,3,0.6)]">
-        <p className="flex items-center gap-1 text-[rgba(23,3,3,0.75)]">
-          <Eye size={10} />
-          <span className="font-medium text-[rgba(23,3,3,0.87)]">
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#6fa63a]/10 pt-3 text-xs text-[var(--text-muted)]">
+        <p className="flex items-center gap-1.5">
+          <Eye size={13} />
+          <span className="font-medium">
             {(post.viewedBy?.length || 0) +
               (hasViewed && !post.viewedBy?.includes(currentUserId) ? 1 : 0)}
           </span>
@@ -464,74 +518,30 @@ const ChannelPostCard = ({
         </p>
       </div>
 
-      <div className="mt-2 flex flex-row justify-around">
-        {visibleReactions.length > 0 ? (
-          visibleReactions.map((reaction, index) => (
-            <p key={index}>
-              {reaction.emoji} {reaction.count}
-            </p>
-          ))
-        ) : (
-          <p className="text-xs text-gray-500">No reactions yet</p>
-        )}
+      <div className="mt-3 flex flex-wrap items-center gap-1.5">
+        {visibleReactions.map((reaction, index) => {
+          const selected = hasCurrentUserReaction(reaction);
+          return (
+            <button key={`${reaction.emoji}-${index}`} type="button" onClick={() => handleReactSelect(reaction.emoji)} aria-label={`${selected ? "Remove" : "Add"} ${reaction.emoji} reaction, ${reaction.count}`} aria-pressed={selected} className={`inline-flex min-h-8 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition ${selected ? "border-[#4a7f4a]/50 bg-[#edf6e8] text-[#2f5b2f]" : "border-[#6fa63a]/15 bg-[#f8faf6] text-[#4b5849] hover:bg-[#f0f6eb]"}`}>
+              <span>{reaction.emoji}</span><span>{reaction.count}</span>
+            </button>
+          );
+        })}
+        <Reaction onSelect={handleReactSelect} reactions={reactionOptions} triggerClassName="grid h-8 w-8 place-items-center rounded-full border border-[#6fa63a]/20 bg-white p-0 text-sm text-[#3f7040] hover:bg-[#f2f7ee]" popupClassName="left-auto right-0 max-w-[calc(100vw-2rem)]" />
       </div>
 
-      <div className="mt-2 flex flex-wrap items-center gap-1.5">
-        {reactionOptions.map((reaction) => (
-          <button
-            key={`${post?._id}-${reaction}`}
-            type="button"
-            onClick={() => handleReactSelect(reaction)}
-            aria-label={`React with ${reaction}`}
-            className="rounded-full border border-[#6fa63a]/35 bg-[#f8fdf3] px-2 py-0.5 text-xs text-[rgba(23,3,3,0.85)] transition-all duration-150 hover:-translate-y-0.5 hover:scale-105 hover:bg-[#eef8e8] active:scale-95"
-          >
-            {reaction}
-          </button>
-        ))}
-      </div>
-
-      <div className="mt-4 flex items-center justify-between rounded-xl bg-white/70 px-3 py-2">
+      <div className="mt-3 flex items-center justify-between">
         <button
           type="button"
-          className="flex items-center gap-2 text-sm text-[rgba(23,3,3,0.7)] transition-all duration-150 hover:-translate-y-0.5 hover:text-[var(--btn-color)] disabled:opacity-60"
+          className="inline-flex min-h-9 items-center gap-2 rounded-full px-3 text-sm text-[#486349] transition hover:bg-[#f3f8ef] disabled:cursor-not-allowed disabled:opacity-60"
           onClick={() => setShowComments((v) => !v)}
           disabled={!commentsEnabled}
         >
           <MessageSquare size={14} />
-          <p>
-            {!commentsEnabled
-              ? "Comments disabled"
-              : showComments
-                ? "Hide comments"
-                : `Read comments${commentsCount ? ` (${commentsCount})` : ""}`}
-          </p>
-        </button>
-        <Reaction onSelect={handleReactSelect} />
-        <button
-          type="button"
-          aria-label="Post actions"
-          onClick={() => setShowMenu(true)}
-          className="rounded-full p-1 transition-all duration-150 hover:-translate-y-0.5 hover:scale-105 hover:bg-slate-100 active:scale-95"
-        >
-          <MoreVertical size={20} />
+          <span>{!commentsEnabled ? "Comments off" : showComments ? "Hide comments" : "Comments"}</span>
+          {commentsEnabled && <span className="text-xs text-[var(--text-muted)]">{commentsCount}</span>}
         </button>
       </div>
-
-      <MessageContextMenu
-        isOpen={showMenu}
-        onClose={() => setShowMenu(false)}
-        message={post}
-        onEdit={handleEdit}
-        onDelete={handleDelete}
-        onForward={handleForward}
-        onPin={handlePin}
-        onCopy={handleCopy}
-        onReply={handleReply}
-        onShare={handleShare}
-        canEdit={canEdit}
-        canDelete={canDelete}
-        canPin={canPin}
-      />
 
       <div className="mt-3">
         {actionBusy && (
@@ -548,45 +558,43 @@ const ChannelPostCard = ({
 
         {showComments && commentsEnabled && (
           <div className="space-y-2 mt-2">
-            {(displayComments || []).map((c) => (
-              <div
-                key={c._id || c.createdAt}
-                className="rounded-md border p-2 bg-white/80"
-              >
-                <div className="text-sm font-medium">{c.text}</div>
-                <div className="text-xs text-gray-500">
-                  by {resolveAuthorLabel(c.authorId)}
+              {(displayComments || []).map((c) => (
+              <div key={c._id || c.createdAt} className="rounded-xl bg-[#f8faf6] px-3 py-3">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <span className="text-xs font-semibold text-[#385d3b]">{resolveAuthorLabel(c.authorId)}</span>
+                  <time className="text-[10px] text-[var(--text-muted)]">{c.createdAt ? new Date(c.createdAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : ""}</time>
                 </div>
-                <div className="mt-2">
+                <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-[#303a31]">{c.text}</p>
+                {(c.replies || []).length > 0 && <div className="mt-3 space-y-2 border-l-2 border-[#6fa63a]/20 pl-3">
                   {(c.replies || []).map((r) => (
-                    <div
-                      key={r._id || r.createdAt}
-                      className="ml-3 text-sm text-gray-700"
-                    >
-                      {r.text}
-                      <div className="text-[11px] text-gray-500">
-                        by {resolveAuthorLabel(r.authorId)}
+                    <div key={r._id || r.createdAt} className="text-sm text-[#465247]">
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                        <span className="text-xs font-medium text-[#547256]">{resolveAuthorLabel(r.authorId)}</span>
+                        <time className="text-[10px] text-[var(--text-muted)]">{r.createdAt ? new Date(r.createdAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : ""}</time>
                       </div>
+                      <p className="mt-0.5 whitespace-pre-wrap break-words">{r.text}</p>
                     </div>
                   ))}
-                </div>
-                <div className="mt-2 flex gap-2">
+                </div>}
+                <div className="mt-2 flex items-center gap-3">
                   <button
+                    type="button"
                     onClick={() =>
                       setReplyOpen((s) => ({
                         ...s,
                         [c._id || c.createdAt]: true,
                       }))
                     }
-                    className="text-xs text-blue-600 transition-all duration-150 hover:-translate-y-0.5 hover:text-blue-700 active:scale-95"
+                    className="min-h-8 rounded-full px-2 text-xs font-medium text-[#4a7f4a] hover:bg-white"
                   >
                     Reply
                   </button>
                   {replyOpen[c._id || c.createdAt] && (
-                    <div className="flex gap-2 mt-2">
+                    <div className="mt-2 flex w-full min-w-0 gap-2">
                       <input
                         placeholder="Write reply"
-                        className="flex-1 rounded border px-2 py-1"
+                        aria-label="Write a reply"
+                        className="min-w-0 flex-1 rounded-full border border-[#6fa63a]/20 bg-white px-3 py-2 text-sm outline-none focus:border-[#4a7f4a]/60"
                         onKeyDown={(e) => {
                           if (e.key === "Enter" && !e.shiftKey) {
                             e.preventDefault();
@@ -596,15 +604,16 @@ const ChannelPostCard = ({
                         }}
                       />
                       <button
+                        type="button"
                         onClick={(e) => {
                           const input = e.target.previousElementSibling;
                           submitReply(c._id || c.createdAt, input.value);
                           input.value = "";
                         }}
-                        disabled={submittingReplyId === c._id}
-                        className="text-xs text-green-600 px-2 py-1 rounded border hover:bg-green-50 disabled:opacity-60"
+                        disabled={submittingReplyId === (c._id || c.createdAt)}
+                        className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full bg-[#4a7f4a] px-3 text-xs font-semibold text-white hover:bg-[#3f6e3f] disabled:opacity-60"
                       >
-                        {submittingReplyId === c._id ? "Sending..." : "Send"}
+                        <Send size={13} />{submittingReplyId === (c._id || c.createdAt) ? "Sending" : "Send"}
                       </button>
                     </div>
                   )}
@@ -624,7 +633,7 @@ const ChannelPostCard = ({
           <p className="mt-2 text-xs text-gray-500">No comments yet</p>
         )}
 
-        {commentsEnabled && (
+        {showComments && commentsEnabled && (
           <div className="mt-2 flex gap-2">
             <input
               ref={commentInputRef}
@@ -632,7 +641,7 @@ const ChannelPostCard = ({
               value={commentText}
               onChange={(e) => setCommentText(e.target.value)}
               placeholder="Write a comment"
-              className="min-w-0 flex-1 rounded-xl border border-[#6fa63a]/20 bg-[#f8fbf5] px-3 py-2 text-sm outline-none transition focus:border-[#4a7f4a]/60 focus:bg-white focus:ring-2 focus:ring-[#6fa63a]/10"
+              className="min-w-0 flex-1 rounded-full border border-[#6fa63a]/20 bg-[#f8fbf5] px-4 py-2.5 text-sm outline-none transition focus:border-[#4a7f4a]/60 focus:bg-white"
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
@@ -641,11 +650,13 @@ const ChannelPostCard = ({
               }}
             />
             <button
+              type="button"
               onClick={submitComment}
-              className="rounded-xl bg-[#4a7f4a] px-3 py-2 text-sm font-semibold text-white transition hover:bg-[#3f6e3f] disabled:opacity-60"
+              aria-label={submittingComment ? "Posting comment" : "Post comment"}
+              className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full bg-[#4a7f4a] px-3.5 text-sm font-semibold text-white transition hover:bg-[#3f6e3f] disabled:opacity-60"
               disabled={!commentText.trim() || submittingComment}
             >
-              {submittingComment ? "Posting..." : "Post"}
+              <Send size={15} />{submittingComment ? "Posting" : "Post"}
             </button>
           </div>
         )}

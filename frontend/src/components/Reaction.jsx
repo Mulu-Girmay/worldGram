@@ -3,10 +3,11 @@ import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 const Reaction = ({
   onSelect,
   initial = null,
+  reactions: availableReactions = null,
   triggerClassName = "",
   popupClassName = "",
 }) => {
-  const reactions = useMemo(
+  const defaultReactions = useMemo(
     () => [
       "\u{1F44D}",
       "\u{2764}\u{FE0F}",
@@ -47,6 +48,9 @@ const Reaction = ({
     ],
     [],
   );
+  const reactions = Array.isArray(availableReactions) && availableReactions.length
+    ? availableReactions
+    : defaultReactions;
 
   const [open, setOpen] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
