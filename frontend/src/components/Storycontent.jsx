@@ -41,12 +41,15 @@ const QUICK_REACTIONS = [
   "\u{1F62E}",
 ];
 
-const Storycontent = () => {
+const Storycontent = ({ modal = false, initialStoryId = null, onClose }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const dispatch = useDispatch();
 
-  const storyId = location.state?.storyId || null;
+  const [modalStoryId, setModalStoryId] = useState(
+    initialStoryId || location.state?.storyId || null,
+  );
+  const storyId = modal ? modalStoryId : location.state?.storyId || null;
   const currentStory = useSelector(selectCurrentStory);
   const stories = useSelector(selectStories);
   const storiesStatus = useSelector(selectStoriesStatus);
@@ -131,6 +134,10 @@ const Storycontent = () => {
   const openStoryInSequence = (index) => {
     const target = storySequence[index];
     if (!target?._id) return;
+    if (modal) {
+      setModalStoryId(String(target._id));
+      return;
+    }
     navigate("/story", {
       replace: true,
       state: {
@@ -181,6 +188,20 @@ const Storycontent = () => {
   useEffect(() => {
     setProgressPercent(0);
   }, [storyId]);
+
+  useEffect(() => {
+    if (!modal) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") onClose?.();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [modal, onClose]);
 
   useEffect(() => {
     if (!currentStory || showSettings || currentStoryStatus === "loading")
@@ -323,6 +344,10 @@ const Storycontent = () => {
 
   const handleBack = (e) => {
     e.preventDefault();
+    if (modal) {
+      onClose?.();
+      return;
+    }
     navigate("/home");
   };
 
@@ -347,6 +372,10 @@ const Storycontent = () => {
     if (!ok) return;
     const result = await dispatch(deleteStory(storyId));
     if (deleteStory.fulfilled.match(result)) {
+      if (modal) {
+        onClose?.();
+        return;
+      }
       navigate("/myprofile");
       return;
     }
@@ -384,35 +413,36 @@ const Storycontent = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[var(--primary-color)] p-3 md:p-4">
-      <div className="mx-auto max-w-3xl space-y-3">
-        <div className="flex items-center justify-between rounded-2xl border border-[#6fa63a]/25 bg-[#f3f9ee] px-3 py-2 shadow-[0_10px_30px_rgba(74,127,74,0.12)]">
+    <div className={modal ? "fixed inset-0 z-[180] h-[100dvh] w-screen overflow-hidden bg-black text-white" : "min-h-screen bg-[var(--primary-color)] p-3 md:p-4"}>
+      <div className={modal ? "relative h-full w-full" : "mx-auto max-w-3xl space-y-3"}>
+        <div className={modal ? "absolute inset-x-0 top-0 z-20 flex items-center justify-between bg-gradient-to-b from-black/75 to-transparent px-3 pb-8 pt-[max(0.75rem,env(safe-area-inset-top))] text-white sm:px-6" : "flex items-center justify-between rounded-2xl border border-[#6fa63a]/25 bg-[#f3f9ee] px-3 py-2 shadow-[0_10px_30px_rgba(74,127,74,0.12)]"}>
           <button
             type="button"
             onClick={handleBack}
-            className="grid h-8 w-8 place-items-center rounded-lg bg-[#6fa63a]/10 text-[#4a7f4a] transition-all duration-200 hover:-translate-y-0.5 hover:scale-105 hover:bg-[#6fa63a]/15 active:scale-95"
+            aria-label={modal ? "Close story and return home" : "Back to home"}
+            className={modal ? "grid h-10 w-10 place-items-center rounded-full bg-black/35 text-white transition hover:bg-black/55" : "grid h-8 w-8 place-items-center rounded-lg bg-[#6fa63a]/10 text-[#4a7f4a] transition-all duration-200 hover:-translate-y-0.5 hover:scale-105 hover:bg-[#6fa63a]/15 active:scale-95"}
           >
-            <ArrowLeft size={16} />
+            {modal ? <X size={20} /> : <ArrowLeft size={16} />}
           </button>
           <div className="text-center">
-            <p className="text-sm font-semibold text-[rgba(23,3,3,0.88)]">
+            <p className={modal ? "text-sm font-semibold text-white" : "text-sm font-semibold text-[rgba(23,3,3,0.88)]"}>
               Story
             </p>
-            <p className="text-[10px] text-[rgba(23,3,3,0.62)]">
+            <p className={modal ? "text-[10px] text-white/75" : "text-[10px] text-[rgba(23,3,3,0.62)]"}>
               {currentStory?.privacy || "public"}
             </p>
           </div>
           <button
             type="button"
             onClick={() => setShowSettings(true)}
-            className="grid h-8 w-8 place-items-center rounded-lg bg-[#6fa63a]/10 text-[#4a7f4a] transition-all duration-200 hover:-translate-y-0.5 hover:scale-105 hover:bg-[#6fa63a]/15 active:scale-95"
+            className={modal ? "grid h-10 w-10 place-items-center rounded-full bg-black/35 text-white transition hover:bg-black/55" : "grid h-8 w-8 place-items-center rounded-lg bg-[#6fa63a]/10 text-[#4a7f4a] transition-all duration-200 hover:-translate-y-0.5 hover:scale-105 hover:bg-[#6fa63a]/15 active:scale-95"}
           >
             <MoreVertical size={16} />
           </button>
         </div>
 
         {storySequence.length > 0 && (
-          <div className="grid grid-cols-1 gap-1">
+          <div className={modal ? "absolute inset-x-3 top-[4.5rem] z-20 grid grid-cols-1 gap-1 sm:inset-x-6" : "grid grid-cols-1 gap-1"}>
             <div className="mb-0.5 flex gap-1">
               {storySequence.map((story, index) => {
                 const isCompleted = index < activeStoryIndex;
@@ -438,23 +468,23 @@ const Storycontent = () => {
                 );
               })}
             </div>
-            <p className="text-[11px] text-[rgba(23,3,3,0.62)]">
+            <p className={modal ? "text-[11px] text-white/75" : "text-[11px] text-[rgba(23,3,3,0.62)]"}>
               Use left/right arrow keys or tap sides to navigate stories.
             </p>
           </div>
         )}
 
-        <div className="relative overflow-hidden rounded-2xl border border-[#6fa63a]/25 bg-black/85">
+        <div className={modal ? "absolute inset-0 overflow-hidden bg-black" : "relative overflow-hidden rounded-2xl border border-[#6fa63a]/25 bg-black/85"}>
           {currentStoryStatus === "loading" && (
             <LoadingStream
               label="Loading story"
               lines={4}
-              className="grid h-[65vh] place-items-center rounded-2xl border border-white/10 bg-white/5 p-6"
+              className={`grid ${modal ? "h-[100dvh]" : "h-[65vh] rounded-2xl"} place-items-center border border-white/10 bg-white/5 p-6`}
             />
           )}
 
           {currentStoryStatus !== "loading" && !currentStory && (
-            <div className="grid h-[65vh] place-items-center px-4 text-center text-sm text-white/80">
+            <div className={`grid ${modal ? "h-[100dvh]" : "h-[65vh]"} place-items-center px-4 text-center text-sm text-white/80`}>
               {toStoryErrorMessage(error) || "Story not found."}
             </div>
           )}
@@ -490,29 +520,29 @@ const Storycontent = () => {
                   src={mediaSrc}
                   controls
                   autoPlay
-                  className="h-[65vh] w-full object-contain"
+                  className={modal ? "h-[100dvh] w-full object-contain" : "h-[65vh] w-full object-contain"}
                 />
               ) : (
                 <img
                   src={mediaSrc}
                   alt={currentStory?.caption || "Story media"}
-                  className="h-[65vh] w-full object-contain"
+                  className={modal ? "h-[100dvh] w-full object-contain" : "h-[65vh] w-full object-contain"}
                 />
               )}
             </>
           )}
         </div>
 
-        <div className="rounded-2xl border border-[#6fa63a]/25 bg-white/80 p-3">
-          <p className="text-sm text-[rgba(23,3,3,0.9)]">
+        <div className={modal ? "absolute inset-x-0 bottom-0 z-20 max-h-[42dvh] overflow-y-auto bg-gradient-to-t from-black/90 via-black/65 to-transparent px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-12 text-white sm:px-8" : "rounded-2xl border border-[#6fa63a]/25 bg-white/80 p-3"}>
+          <p className={modal ? "text-sm text-white" : "text-sm text-[rgba(23,3,3,0.9)]"}>
             {currentStory?.caption || "No caption"}
           </p>
           <div className="mt-1 flex items-center justify-between">
-            <p className="text-xs text-[rgba(23,3,3,0.62)]">
+            <p className={modal ? "text-xs text-white/75" : "text-xs text-[rgba(23,3,3,0.62)]"}>
               {viewersCount} views
             </p>
             {hasViewed && (
-              <p className="text-[11px] text-[#2f5b2f]">Seen by you</p>
+              <p className={modal ? "text-[11px] text-white/75" : "text-[11px] text-[#2f5b2f]"}>Seen by you</p>
             )}
           </div>
 
@@ -555,7 +585,7 @@ const Storycontent = () => {
       </div>
 
       {showSettings && (
-        <div className="fixed inset-0 z-[120]">
+        <div className="fixed inset-0 z-[190]">
           <div
             className="absolute inset-0 bg-black/35 transition-opacity duration-150 micro-pop-in"
             onClick={() => setShowSettings(false)}

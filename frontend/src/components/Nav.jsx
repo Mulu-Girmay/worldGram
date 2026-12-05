@@ -38,6 +38,10 @@ const Nav = ({ onMenuClick, onCreateGroup, onCreateChannel, onOpenContacts, onSe
       return "You can only have one active story. Delete your current story first.";
     if (text.includes("file not found"))
       return "Please select an image or video.";
+    if (text.includes("unsupported file"))
+      return "Stories support PNG or JPG images and MP4 videos.";
+    if (text.includes("too large"))
+      return "That file is too large. Choose a file smaller than 20 MB.";
     if (text.includes("network"))
       return "Network issue. Please check your internet.";
     return String(raw);
@@ -112,15 +116,9 @@ const Nav = ({ onMenuClick, onCreateGroup, onCreateChannel, onOpenContacts, onSe
             title={storiesExpanded ? "Collapse stories" : "Expand stories"}
           >
             {storiesExpanded ? (
-              <ChevronUp
-                size={14}
-                className="transition-transform duration-200"
-              />
+              <ChevronUp size={14} className="transition-transform duration-200" />
             ) : (
-              <ChevronDown
-                size={14}
-                className="transition-transform duration-200"
-              />
+              <ChevronDown size={14} className="transition-transform duration-200" />
             )}
           </button>
           <button
@@ -136,7 +134,7 @@ const Nav = ({ onMenuClick, onCreateGroup, onCreateChannel, onOpenContacts, onSe
           <input
             ref={addStoryInputRef}
             type="file"
-            accept="image/*,video/*"
+            accept=".png,.jpg,.jpeg,.mp4,image/png,image/jpeg,video/mp4"
             className="hidden"
             onChange={handleAddStoryChange}
           />

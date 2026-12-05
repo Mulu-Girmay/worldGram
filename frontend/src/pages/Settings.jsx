@@ -63,7 +63,7 @@ const settingsRows = [
   },
 ];
 
-const Settings = () => {
+const Settings = ({ modal = false, onOpenProfile }) => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
   const toast = useToast();
@@ -74,39 +74,26 @@ const Settings = () => {
   const updatePrivacyStatus = useSelector(selectUpdatePrivacyStatus);
   const authError = useSelector(selectAuthError);
 
-  const [privacyDraft, setPrivacyDraft] = useState({
-    privacyLastSeen: "contacts",
-    privacyProfilePhoto: "contacts",
-    privacyPhoneNumber: "contacts",
-  });
+  const [privacyDraft, setPrivacyDraft] = useState(() => ({
+    privacyLastSeen: user?.privacySettings?.privacyLastSeen || "contacts",
+    privacyProfilePhoto:
+      user?.privacySettings?.privacyProfilePhoto || "contacts",
+    privacyPhoneNumber: user?.privacySettings?.privacyPhoneNumber || "contacts",
+  }));
   const [blockCandidateId, setBlockCandidateId] = useState("");
 
   useEffect(() => {
     dispatch(listRegisteredUsers({ limit: 60 }));
   }, [dispatch]);
 
-  useEffect(() => {
-    setPrivacyDraft({
-      privacyLastSeen: user?.privacySettings?.privacyLastSeen || "contacts",
-      privacyProfilePhoto:
-        user?.privacySettings?.privacyProfilePhoto || "contacts",
-      privacyPhoneNumber:
-        user?.privacySettings?.privacyPhoneNumber || "contacts",
-    });
-  }, [
-    user?.privacySettings?.privacyLastSeen,
-    user?.privacySettings?.privacyPhoneNumber,
-    user?.privacySettings?.privacyProfilePhoto,
-  ]);
-
   const currentUserId = normalizeId(user?._id || user?.id);
 
-  const blockedIds = useMemo(() => {
-    const raw = Array.isArray(user?.security?.blockedUsers)
-      ? user.security.blockedUsers
-      : [];
-    return raw.map((id) => normalizeId(id)).filter(Boolean);
-  }, [user?.security?.blockedUsers]);
+  const blockedIds = (Array.isArray(user?.security?.blockedUsers)
+    ? user.security.blockedUsers
+    : []
+  )
+    .map((id) => normalizeId(id))
+    .filter(Boolean);
 
   const usersMap = useMemo(() => {
     const map = new Map();
@@ -194,30 +181,34 @@ const Settings = () => {
   };
 
   return (
-    <div className="min-h-screen p-4">
-      <div className="mx-auto max-w-[860px] space-y-4">
-        <div className="flex items-center justify-between rounded-2xl border border-[#6fa63a]/25 bg-[#f3f9ee] px-3 py-2 shadow-[0_10px_30px_rgba(74,127,74,0.12)]">
+    <div className="w-full py-1 sm:py-2">
+      <div className="mx-auto w-full max-w-[860px] space-y-3 sm:space-y-4">
+        <div className={`flex min-w-0 items-center ${modal ? "justify-end" : "justify-between"} gap-2 rounded-2xl border border-[#6fa63a]/25 bg-[#f3f9ee] px-2 py-2 shadow-[0_10px_30px_rgba(74,127,74,0.12)] sm:px-3`}>
+          {!modal && (
+            <>
+              <button
+                type="button"
+                onClick={() => navigate("/home", { replace: true })}
+                className="rounded-lg border border-[#6fa63a]/20 bg-white p-2 text-[#2f5b2f] transition-all hover:-translate-y-0.5 hover:shadow-sm"
+                aria-label="Back to home"
+              >
+                <ArrowLeft size={15} />
+              </button>
+              <p className="min-w-0 truncate text-center text-sm font-semibold text-[rgba(23,3,3,0.88)]">
+                Privacy & Settings
+              </p>
+            </>
+          )}
           <button
             type="button"
-            onClick={() => navigate("/sidebar")}
-            className="rounded-lg border border-[#6fa63a]/20 bg-white p-2 text-[#2f5b2f] transition-all hover:-translate-y-0.5 hover:shadow-sm"
-            aria-label="Go back"
-          >
-            <ArrowLeft size={15} />
-          </button>
-          <p className="text-sm font-semibold text-[rgba(23,3,3,0.88)]">
-            Privacy & Settings
-          </p>
-          <button
-            type="button"
-            onClick={() => navigate("/myprofile")}
-            className="rounded-full border border-[#6fa63a]/25 bg-white px-3 py-1 text-xs font-semibold text-[#2f5b2f] transition-all hover:-translate-y-0.5 hover:shadow-sm"
+            onClick={onOpenProfile || (() => navigate("/myprofile"))}
+            className="shrink-0 rounded-full border border-[#6fa63a]/25 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#2f5b2f] transition-all hover:-translate-y-0.5 hover:shadow-sm sm:px-3 sm:text-xs"
           >
             Open Profile
           </button>
         </div>
 
-        <section className="rounded-3xl border border-[#6fa63a]/28 bg-[linear-gradient(145deg,#f8fdf3_0%,#edf8e7_55%,#e2f0d7_100%)] p-5 shadow-[0_16px_34px_rgba(74,127,74,0.11)]">
+        <section className="rounded-2xl border border-[#6fa63a]/28 bg-[linear-gradient(145deg,#f8fdf3_0%,#edf8e7_55%,#e2f0d7_100%)] p-3 shadow-[0_16px_34px_rgba(74,127,74,0.11)] sm:rounded-3xl sm:p-5">
           <div className="mb-4 flex items-start gap-3">
             <div className="rounded-xl bg-white p-2 text-[#2f5b2f] shadow-sm">
               <Shield size={18} />
@@ -252,7 +243,7 @@ const Settings = () => {
                   <select
                     value={privacyDraft[row.key]}
                     onChange={handlePrivacyChange(row.key)}
-                    className="rounded-lg border border-[#6fa63a]/30 bg-[#f9fdf6] px-2 py-2 text-sm outline-none focus:border-[#4a7f4a]"
+                  className="rounded-lg border-0 bg-[#f9fdf6] px-2 py-2 text-sm outline-none focus:ring-0"
                   >
                     {PRIVACY_OPTIONS.map((option) => (
                       <option key={option.value} value={option.value}>
@@ -299,7 +290,7 @@ const Settings = () => {
           )}
         </section>
 
-        <section className="rounded-2xl border border-[#6fa63a]/25 bg-[#f3f9ee] p-4 shadow-[0_10px_28px_rgba(74,127,74,0.11)]">
+        <section className="rounded-2xl border border-[#6fa63a]/25 bg-[#f3f9ee] p-3 shadow-[0_10px_28px_rgba(74,127,74,0.11)] sm:p-4">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-sm font-semibold text-[rgba(23,3,3,0.88)]">
               Blocked Users
@@ -316,7 +307,7 @@ const Settings = () => {
               disabled={
                 usersStatus === "loading" || blockableUsers.length === 0
               }
-              className="rounded-lg border border-[#6fa63a]/30 bg-white px-3 py-2 text-sm outline-none focus:border-[#4a7f4a] disabled:opacity-60"
+              className="rounded-lg border-0 bg-white px-3 py-2 text-sm outline-none focus:ring-0 disabled:opacity-60"
             >
               <option value="">
                 {usersStatus === "loading"

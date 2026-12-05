@@ -1,16 +1,13 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Profile from "./Profile";
 import {
+  ArrowLeft,
   Loader2,
   UserCircle,
   Users,
   Megaphone,
   Contact,
-  Folders,
-  Bookmark,
-  Phone,
   Settings,
-  Settings2,
   LogOutIcon,
   X,
 } from "lucide-react";
@@ -61,6 +58,8 @@ const SideBar = ({
   onOpenContacts,
   onCreateGroup,
   onCreateChannel,
+  onOpenProfile,
+  onOpenSettings,
 }) => {
   const navigate = useNavigate();
   const isAuthenticated = useSelector(selectIsAuthenticated);
@@ -221,16 +220,24 @@ const SideBar = ({
   };
   const handleProfile = (e) => {
     e.preventDefault();
+    if (onOpenProfile) {
+      onOpenProfile();
+      return;
+    }
     navigate("/myprofile");
   };
   const handleSettings = (e) => {
     e.preventDefault();
+    if (onOpenSettings) {
+      onOpenSettings();
+      return;
+    }
     navigate("/settings");
   };
   return (
     <>
-      <aside className={`flex h-full w-full flex-col overflow-y-auto border border-[#6fa63a]/25 bg-[#f3f9ee] p-4 text-[rgba(23,3,3,0.87)] shadow-[0_10px_30px_rgba(74,127,74,0.12)] ${overlay ? "rounded-r-2xl" : "max-w-[320px] rounded-2xl"}`}>
-        {overlay && (
+      <aside className={`flex w-full flex-col overflow-y-auto border border-[#6fa63a]/25 bg-[#f3f9ee] p-3 text-[rgba(23,3,3,0.87)] shadow-[0_10px_30px_rgba(74,127,74,0.12)] sm:p-4 ${overlay ? "h-full rounded-r-2xl" : "mx-auto min-h-[calc(100dvh-3.5rem)] max-w-[480px] rounded-2xl"}`}>
+        {overlay ? (
           <div className="mb-3 flex items-center justify-between">
             <span className="text-sm font-semibold text-[#2f5b2f]">Menu</span>
             <button
@@ -241,6 +248,18 @@ const SideBar = ({
             >
               <X size={18} />
             </button>
+          </div>
+        ) : (
+          <div className="mb-3 flex items-center gap-3 rounded-xl border border-[#6fa63a]/15 bg-white/70 px-2 py-2">
+            <button
+              type="button"
+              onClick={() => navigate("/home", { replace: true })}
+              aria-label="Back to home"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-[#2f5b2f] hover:bg-[#eef6e8]"
+            >
+              <ArrowLeft size={18} />
+            </button>
+            <span className="text-sm font-semibold text-[#2f5b2f]">Menu</span>
           </div>
         )}
         <Profile />
@@ -452,42 +471,13 @@ const SideBar = ({
             </div>
           </div>
 
-          <div className="flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium hover:bg-[#6fa63a]/10">
-            <div className="flex items-center gap-3">
-              <Folders size={18} />
-              <span>Chat Folders</span>
-            </div>
-            <span className="text-xs font-semibold text-[#4a7f4a]">
-              4 Online
-            </span>
-          </div>
-
-          <div className="flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium hover:bg-[#6fa63a]/10">
-            <Bookmark size={18} />
-            <span>Saved Message</span>
-          </div>
-
-          <div className="flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium hover:bg-[#6fa63a]/10">
-            <Phone size={18} />
-            <span>Call</span>
-          </div>
-
           <button
             type="button"
             onClick={handleSettings}
             className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium hover:bg-[#6fa63a]/10"
           >
             <Settings size={18} />
-            <span>Privacy & Settings</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleSettings}
-            className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium hover:bg-[#6fa63a]/10"
-          >
-            <Settings2 size={18} />
-            <span>Advanced Privacy</span>
+            <span>Privacy & Security</span>
           </button>
           <button
             type="button"

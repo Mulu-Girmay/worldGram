@@ -40,6 +40,7 @@ import {
 import { listStories } from "../Redux/storyRedux/storyThunk";
 import { selectStoriesStatus } from "../Redux/storyRedux/storySelector";
 import { setCurrentChat } from "../Redux/chatRedux/chatSlice";
+import AppModal from "../components/AppModal";
 import { getUnreadCount } from "../Redux/chatRedux/chatThunk";
 import {
   clearChannelSearch,
@@ -52,6 +53,9 @@ const SideBar = React.lazy(() => import("../components/SideBar"));
 const NewGroupForm = React.lazy(() => import("../components/group/NewGroupForm"));
 const NewChannelForm = React.lazy(() => import("../components/Channel/NewChannelForm"));
 const Contacts = React.lazy(() => import("./Contacts"));
+const MyProfile = React.lazy(() => import("../components/MyProfile"));
+const Settings = React.lazy(() => import("./Settings"));
+const Storycontent = React.lazy(() => import("../components/Storycontent"));
 
 const LIST_REFRESH_MS = 2 * 60 * 1000;
 const UNREAD_REFRESH_MS = 30 * 1000;
@@ -68,6 +72,20 @@ const HomePage = () => {
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [creationModal, setCreationModal] = useState(null);
+  const [accountModal, setAccountModal] = useState(() =>
+    location.state?.openAccountModal === "profile" ||
+    location.state?.openAccountModal === "settings"
+      ? location.state.openAccountModal
+      : null,
+  );
+  const [storyModal, setStoryModal] = useState(() =>
+    location.state?.openStoryModal
+      ? {
+          storyId: location.state.storyId || null,
+          authorId: location.state.authorId || null,
+        }
+      : null,
+  );
   const [sidebarWidth, setSidebarWidth] = useState(() =>
     typeof window === "undefined"
       ? 520
@@ -151,9 +169,25 @@ const HomePage = () => {
     navigate(location.pathname, { replace: true, state: null });
   }, [location.key, location.pathname, location.state, navigate]);
 
+  useEffect(() => {
+    const requestedModal = location.state?.openAccountModal;
+    if (requestedModal !== "profile" && requestedModal !== "settings") return;
+    navigate("/home", { replace: true, state: null });
+  }, [location.key, location.state, navigate]);
+
+  useEffect(() => {
+    if (!location.state?.openStoryModal) return;
+    navigate("/home", { replace: true, state: null });
+  }, [location.key, location.state, navigate]);
+
   const openCreationModal = (type) => {
     setIsMenuOpen(false);
     setCreationModal(type);
+  };
+
+  const openAccountModal = (type) => {
+    setIsMenuOpen(false);
+    setAccountModal(type);
   };
 
   useEffect(() => {
@@ -732,6 +766,8 @@ const HomePage = () => {
               onOpenContacts={() => openCreationModal("contacts")}
               onCreateGroup={() => openCreationModal("group")}
               onCreateChannel={() => openCreationModal("channel")}
+              onOpenProfile={() => openAccountModal("profile")}
+              onOpenSettings={() => openAccountModal("settings")}
             />
           </div>
         </div>
@@ -744,6 +780,37 @@ const HomePage = () => {
       )}
       {creationModal === "contacts" && (
         <Contacts modal onClose={() => setCreationModal(null)} />
+      )}
+      {accountModal && (
+        <AppModal
+          title={accountModal === "profile" ? "Profile" : "Privacy & Security"}
+          onClose={() => setAccountModal(null)}
+          size="lg"
+        >
+          <React.Suspense fallback={<LoadingStream label="Loading" lines={4} />}>
+            {accountModal === "profile" ? (
+              <MyProfile
+                modal
+                onClose={() => setAccountModal(null)}
+                onOpenSettings={() => setAccountModal("settings")}
+              />
+            ) : (
+              <Settings
+                modal
+                onOpenProfile={() => setAccountModal("profile")}
+              />
+            )}
+          </React.Suspense>
+        </AppModal>
+      )}
+      {storyModal && (
+        <React.Suspense fallback={<LoadingStream label="Loading story" lines={4} />}>
+          <Storycontent
+            modal
+            initialStoryId={storyModal.storyId}
+            onClose={() => setStoryModal(null)}
+          />
+        </React.Suspense>
       )}
     </div>
   );

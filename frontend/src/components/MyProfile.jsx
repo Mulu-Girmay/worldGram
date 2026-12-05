@@ -79,7 +79,7 @@ const countLinksFromText = (text = "") => {
   return matches ? matches.length : 0;
 };
 
-const MyProfile = () => {
+const MyProfile = ({ modal = false, onClose, onOpenSettings }) => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
   const toast = useToast();
@@ -303,7 +303,7 @@ const MyProfile = () => {
           setSharedMediaItems(nextItems);
           setSharedMediaStatus("succeeded");
         }
-      } catch (err) {
+      } catch {
         if (!cancelled) {
           setSharedMediaStatus("failed");
         }
@@ -389,13 +389,15 @@ const MyProfile = () => {
         result.payload?.err ||
         "Failed to add story.";
       const text = String(raw).toLowerCase();
-      const message = text.includes("active story")
-        ? "You can only keep one active story. Delete the current one first."
-        : text.includes("file not found")
-          ? "Please choose an image or video to post."
-          : text.includes("network")
-            ? "Network error. Check your connection and try again."
-            : String(raw);
+      const message = text.includes("file not found")
+        ? "Please choose an image or video to post."
+        : text.includes("unsupported file")
+          ? "Stories support PNG or JPG images and MP4 videos."
+          : text.includes("too large")
+            ? "That file is too large. Choose a file smaller than 20 MB."
+            : text.includes("network")
+              ? "Network error. Check your connection and try again."
+              : String(raw);
       toast.error(message);
     }
     e.target.value = "";
@@ -520,18 +522,24 @@ const MyProfile = () => {
 
   const handleGoToSettings = () => {
     setIsMenuOpen(false);
+    if (onOpenSettings) {
+      onOpenSettings();
+      return;
+    }
     navigate("/settings");
   };
 
   return (
-    <div className="space-y-4 p-4">
-      <div className="flex items-center justify-between rounded-2xl border border-[#6fa63a]/25 bg-[#f3f9ee] px-3 py-2 shadow-[0_10px_30px_rgba(74,127,74,0.12)]">
-        <button type="button" onClick={() => navigate("/home")}>
-          <ArrowLeft size={16} />
-        </button>
-        <p className="text-sm font-semibold text-[rgba(23,3,3,0.87)]">
-          Profile
-        </p>
+    <div className={modal ? "space-y-4" : "space-y-4 p-4"}>
+      <div className={`flex items-center ${modal ? "justify-end" : "justify-between"} rounded-2xl border border-[#6fa63a]/25 bg-[#f3f9ee] px-3 py-2 shadow-[0_10px_30px_rgba(74,127,74,0.12)]`}>
+        {!modal && (
+          <>
+            <button type="button" onClick={() => navigate("/home")} aria-label="Back to home">
+              <ArrowLeft size={16} />
+            </button>
+            <p className="text-sm font-semibold text-[rgba(23,3,3,0.87)]">Profile</p>
+          </>
+        )}
         <div className="relative flex items-center gap-2" ref={menuRef}>
           <button
             type="button"
@@ -761,7 +769,7 @@ const MyProfile = () => {
             {user?.identity?.personalChannelUsername ? (
               <button
                 type="button"
-                onClick={() => navigate("/home")}
+                onClick={modal ? onClose : () => navigate("/home")}
                 className="mt-1 inline-flex items-center gap-2 rounded-lg border border-[#6fa63a]/25 bg-[#f8fdf3] px-2 py-1 text-xs font-semibold text-[#2f5b2f]"
               >
                 <Globe size={12} />@{user.identity.personalChannelUsername}
@@ -799,7 +807,7 @@ const MyProfile = () => {
           />
         )}
         <div className="grid gap-2 sm:grid-cols-2">
-          {mediaItemsBase.map(({ icon: Icon, label, key }) => (
+          {mediaItemsBase.map(({ label, key }) => (
             <div
               key={label}
               className="flex items-center justify-between rounded-xl border border-[#6fa63a]/20 bg-white/80 px-3 py-2"
@@ -900,7 +908,7 @@ const MyProfile = () => {
         <input
           ref={fileRef}
           type="file"
-          accept="image/*,video/*"
+          accept=".png,.jpg,.jpeg,.mp4,image/png,image/jpeg,video/mp4"
           className="hidden"
           onChange={handleCreateStory}
         />

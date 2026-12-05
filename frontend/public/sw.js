@@ -14,6 +14,29 @@ const APP_SHELL = [
   "/apple-touch-icon.png",
 ];
 
+const getBuildAssets = async () => {
+  const response = await fetch("/vite-manifest.json", { cache: "no-store" });
+  if (!response.ok) {
+    throw new Error(`Failed to load Vite asset manifest (${response.status})`);
+  }
+
+  const manifest = await response.json();
+  const paths = Object.values(manifest).flatMap((entry) => [
+    entry.file,
+    ...(entry.css || []),
+    ...(entry.assets || []),
+  ]);
+  return [...new Set(paths)]
+    .filter(Boolean)
+    .map((path) => new URL(path, `${self.location.origin}/`))
+    .filter(
+      (url) =>
+        url.origin === self.location.origin &&
+        url.pathname.startsWith("/assets/"),
+    )
+    .map((url) => url.href);
+};
+
 const resolveSameOriginUrl = (value) => {
   try {
     const target = new URL(value || "/home", self.location.origin);
@@ -27,7 +50,13 @@ const resolveSameOriginUrl = (value) => {
 
 self.addEventListener("install", (event) => {
   // Do not skip waiting: an open app keeps its current version until its tabs close.
-  event.waitUntil(caches.open(APP_CACHE).then((cache) => cache.addAll(APP_SHELL)));
+  event.waitUntil(
+    (async () => {
+      const cache = await caches.open(APP_CACHE);
+      const buildAssets = await getBuildAssets();
+      await cache.addAll([...APP_SHELL, ...buildAssets]);
+    })(),
+  );
 });
 
 self.addEventListener("activate", (event) => {
@@ -73,7 +102,7 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname.startsWith("/assets/")) {
     event.respondWith(
       caches.open(APP_CACHE).then(async (cache) => {
-        const cached = await cache.match(request);
+        const cached = await cache.match(request, { ignoreVary: true });
         if (cached) return cached;
         const response = await fetch(request);
         if (response.ok) await cache.put(request, response.clone());

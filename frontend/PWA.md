@@ -3,7 +3,7 @@
 ## What is configured
 
 - `public/manifest.webmanifest` defines the installed name, `/home` start route, standalone display, portrait orientation, colors, and standard plus maskable icons.
-- `public/sw.js` caches the application shell and hashed Vite assets. It uses network-first navigation, then returns the cached app shell; if no shell exists, it serves `offline.html`.
+- `public/sw.js` caches the application shell and all generated Vite assets during installation. Vite emits `vite-manifest.json` so the worker can precache the entry bundles and lazy-loaded chunks before the first offline launch. It uses network-first navigation, then returns the cached app shell; if no shell exists, it serves `offline.html`.
 - The service worker never caches `/api/`, `/socket.io/`, or `/uploads/`. Private messages, authentication responses, profile data, and uploaded media remain network-only.
 - `src/registerServiceWorker.js` registers the worker only in production. Vite gives each build a distinct worker URL so deployed updates are detected. A new worker waits for old tabs to close before activation and removes old WorldGram caches after activation.
 - `src/components/PwaExperience.jsx` shows connection loss/restoration and provides an install prompt where the browser supports it. Dismissal is stored so the prompt does not keep returning. On iOS it explains the Add to Home Screen steps.
@@ -17,7 +17,7 @@ Offline mode provides the app shell only. Authentication, sending, and loading p
 2. Open the preview URL on `localhost` in a supported browser. For deployed use, serve the site over HTTPS.
 3. Use the browser's Install app option, or use the in-app install button when it appears. On iPhone/iPad, open WorldGram in Safari, tap Share, then **Add to Home Screen**. If offered, enable **Open as Web App**.
 4. In DevTools, open **Application → Manifest** and verify the manifest and 192/512 icons. Under **Service Workers**, verify `/sw.js` is active.
-5. Load the app once while online, then use DevTools **Network → Offline** and reload. The cached app shell should load and the offline banner should appear. API actions remain unavailable until connectivity returns.
+5. Load the app once while online and wait for the service worker to become active, then use DevTools **Network → Offline** and reload. The login/app shell should still render and the offline banner should appear. API actions remain unavailable until connectivity returns.
 6. To check an update, build/deploy a new version while an old app tab is open. The new worker waits; close old app tabs and reopen to activate the new build and prune old caches.
 
 ## Browser notes

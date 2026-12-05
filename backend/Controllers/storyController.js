@@ -132,15 +132,12 @@ exports.addStory = async (req, res) => {
     }
 
     const now = new Date();
-    const existingActiveStory = await Story.findOne({
-      authorId: userId,
-      $or: [{ expiredAt: { $gt: now } }, { expiredAt: null }],
-    }).select("_id");
-
-    if (existingActiveStory) {
-      return res.status(409).json({
-        message:
-          "You already have an active story. Delete it or wait until it expires.",
+    if (
+      !req.file.mimetype?.startsWith("image/") &&
+      !req.file.mimetype?.startsWith("video/")
+    ) {
+      return res.status(415).json({
+        message: "Stories support PNG/JPG images and MP4 videos.",
       });
     }
 

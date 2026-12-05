@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef } from "react";
 import {
   Edit,
   Trash2,
@@ -13,7 +13,6 @@ import {
 const MessageContextMenu = ({
   isOpen,
   onClose,
-  message,
   onEdit,
   onDelete,
   onForward,
@@ -26,45 +25,13 @@ const MessageContextMenu = ({
   canDelete = false,
   canPin = false,
 }) => {
-  const [isMounted, setIsMounted] = useState(isOpen);
-  const [isClosing, setIsClosing] = useState(false);
-  const closeTimerRef = useRef(null);
   const menuRef = useRef(null);
 
   useEffect(() => {
-    if (isOpen) {
-      setIsMounted(true);
-      setIsClosing(false);
-      if (closeTimerRef.current) {
-        window.clearTimeout(closeTimerRef.current);
-        closeTimerRef.current = null;
-      }
-      return;
-    }
-
-    if (isMounted) {
-      setIsClosing(true);
-      if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
-      closeTimerRef.current = window.setTimeout(() => {
-        setIsMounted(false);
-        setIsClosing(false);
-        closeTimerRef.current = null;
-      }, 160);
-    }
-  }, [isOpen, isMounted]);
-
-  useEffect(
-    () => () => {
-      if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
-    },
-    [],
-  );
-
-  useEffect(() => {
-    if (!isMounted || isClosing) return;
+    if (!isOpen) return;
     const firstButton = menuRef.current?.querySelector("button");
     firstButton?.focus?.();
-  }, [isMounted, isClosing]);
+  }, [isOpen]);
 
   const handleDialogKeyDown = (event) => {
     if (event.key === "Escape") {
@@ -95,7 +62,7 @@ const MessageContextMenu = ({
     }
   };
 
-  if (!isMounted) return null;
+  if (!isOpen) return null;
 
   const handleAction = (action) => {
     action();
@@ -105,33 +72,28 @@ const MessageContextMenu = ({
   return (
     <>
       <div
-        className={`fixed inset-0 z-40 bg-black/20 transition-opacity duration-150 ${
-          isClosing ? "opacity-0" : "opacity-100"
-        }`}
+        className="fixed inset-0 z-40 bg-black/20"
         onClick={onClose}
       />
-      <div className="fixed inset-0 z-50 flex items-stretch justify-stretch p-0 sm:items-center sm:justify-center sm:p-4">
+      <div className="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-4">
         <div
           ref={menuRef}
           role="dialog"
           aria-modal="true"
           aria-labelledby="message-options-title"
           onKeyDown={handleDialogKeyDown}
-          className={`relative h-[100dvh] max-h-[100dvh] w-full max-w-none overflow-y-auto rounded-none bg-white shadow-2xl transition-all duration-150 ease-out sm:h-auto sm:max-h-[calc(100dvh-2rem)] sm:max-w-sm sm:rounded-2xl ${
-            isClosing
-              ? "pointer-events-none translate-y-2 scale-95 opacity-0"
-              : "micro-pop-in"
-          }`}
+          className="mobile-sheet-in relative max-h-[88dvh] w-full max-w-none overflow-y-auto rounded-t-3xl border border-b-0 border-[#6fa63a]/20 bg-white shadow-2xl sm:max-h-[calc(100dvh-2rem)] sm:max-w-sm sm:rounded-2xl sm:border"
         >
           <button
             type="button"
             onClick={onClose}
-            className="absolute right-4 top-[max(1rem,env(safe-area-inset-top))] rounded-full p-2 text-gray-400 transition-all duration-150 hover:-translate-y-0.5 hover:scale-105 hover:text-gray-600 active:scale-95 sm:top-4"
+            className="absolute right-4 top-4 rounded-full p-2 text-gray-400 transition-all duration-150 hover:-translate-y-0.5 hover:scale-105 hover:text-gray-600 active:scale-95"
           >
             <X size={20} />
           </button>
 
-          <div className="px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(4rem,calc(env(safe-area-inset-top)+3rem))] sm:p-6">
+          <span aria-hidden="true" className="absolute left-1/2 top-2 h-1 w-10 -translate-x-1/2 rounded-full bg-[#6fa63a]/40 sm:hidden" />
+          <div className="px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-12 sm:p-6">
             <h3 id="message-options-title" className="mb-4 text-lg font-semibold text-gray-800">
               Message Options
             </h3>

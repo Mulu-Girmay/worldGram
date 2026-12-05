@@ -1401,7 +1401,7 @@ const Chat = ({
           })}
         </div>
 
-        <div className="relative shrink-0 border-t border-[#6fa63a]/20 bg-[#fbfdf9]/95 px-3 pt-2 shadow-[0_-4px_18px_rgba(47,91,47,0.06)] backdrop-blur sm:px-5 sm:pt-3">
+        <div className="relative shrink-0 border-t border-[#6fa63a]/20 bg-[#fbfdf9]/95 px-2 pt-2 shadow-[0_-4px_18px_rgba(47,91,47,0.06)] backdrop-blur sm:px-5 sm:pt-3">
           {replyTarget && (
             <div className="rounded-lg border border-[#6fa63a]/30 bg-white/80 px-3 py-2 text-xs">
               <div className="mb-1 flex items-center justify-between">
@@ -1438,7 +1438,7 @@ const Chat = ({
             </div>
           )}
 
-          <div className="flex items-end gap-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)]">
+          <div className="flex min-w-0 items-end gap-1.5 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] sm:gap-2">
             <textarea
               ref={composerInputRef}
               name="message"
@@ -1452,7 +1452,7 @@ const Chat = ({
               }}
               placeholder={composerPlaceholder}
               rows={1}
-              className="max-h-40 min-h-[42px] flex-1 resize-none rounded-2xl border border-[#6fa63a]/30 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-[#4a7f4a] focus:ring-2 focus:ring-[#6fa63a]/20"
+              className="max-h-40 min-h-[42px] min-w-0 flex-1 resize-none rounded-2xl border-0 bg-white px-3 py-2.5 text-sm outline-none transition focus:ring-0"
             />
 
             <button

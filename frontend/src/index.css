@@ -134,6 +134,18 @@ a:focus-visible {
   }
 }
 
+@keyframes sheet-up {
+  from {
+    opacity: 0.85;
+    transform: translateY(24px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -147,6 +159,16 @@ a:focus-visible {
 
 .micro-pop-in {
   animation: micro-pop-in 160ms ease-out;
+}
+
+.mobile-sheet-in {
+  animation: sheet-up 220ms ease-out;
+}
+
+@media (min-width: 640px) {
+  .mobile-sheet-in {
+    animation: micro-pop-in 160ms ease-out;
+  }
 }
 
 .micro-toast-in {

@@ -30,7 +30,9 @@ const fileFilter = (req, file, cb) => {
   const extension = extensionFor(file);
   const supported = supportedExtensions[extension];
   if (!supported || !supported.mimeTypes.includes(file.mimetype)) {
-    return cb(new Error("Unsupported file type or extension"), false);
+    const error = new Error("Unsupported file type or extension");
+    error.status = 415;
+    return cb(error, false);
   }
   return cb(null, true);
 };
@@ -129,7 +131,10 @@ module.exports = {
       const chosen = contentLength > 0 && contentLength <= MEMORY_THRESHOLD ? memoryMulter.single(fieldName) : diskMulter.single(fieldName);
 
       chosen(req, res, async (err) => {
-        if (err) return next(err);
+        if (err) {
+          if (err.code === "LIMIT_FILE_SIZE") err.status = 413;
+          return next(err);
+        }
 
         try {
           if (!req.file) return next();
@@ -152,6 +157,21 @@ module.exports = {
               const uploaded = await uploadToCloudinaryFromPath(req.file.path);
               if (uploaded && uploaded.secure_url) req.file.filename = uploaded.secure_url;
             }
+          } else if (req.file.buffer) {
+            const extension = extensionFor(req.file);
+            const supported = supportedExtensions[extension];
+            if (!supported) {
+              const unsupportedError = new Error("Unsupported file extension");
+              unsupportedError.status = 415;
+              return next(unsupportedError);
+            }
+            ensureDir(supported.folder);
+            const filename = `${Date.now()}-${Math.round(Math.random() * 1e9)}${extension}`;
+            const localPath = path.join(supported.folder, filename);
+            await fs.promises.writeFile(localPath, req.file.buffer, { flag: "wx" });
+            req.file.destination = supported.folder;
+            req.file.filename = filename;
+            req.file.path = localPath;
           }
 
           // cleanup local file when present and we uploaded remotely

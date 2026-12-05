@@ -1,5 +1,5 @@
 import React, { lazy, Suspense } from "react";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { useSelector } from "react-redux";
 import { selectIsAuthenticated } from "./Redux/userRedux/authSelector";
 import LoadingStream from "./components/LoadingStream";
@@ -11,11 +11,8 @@ const HomePage = lazy(() => import("./pages/HomePage"));
 const SideBar = lazy(() => import("./components/SideBar"));
 const Channel = lazy(() => import("./components/Channel"));
 const Chat = lazy(() => import("./components/Chat"));
-const Storycontent = lazy(() => import("./components/Storycontent"));
-const MyProfile = lazy(() => import("./components/MyProfile"));
 const JoinChannel = lazy(() => import("./pages/JoinChannel"));
 const JoinGroup = lazy(() => import("./pages/JoinGroup"));
-const Settings = lazy(() => import("./pages/Settings"));
 const Contacts = lazy(() => import("./pages/Contacts"));
 
 const ProtectedRoute = ({ children }) => {
@@ -32,6 +29,17 @@ const PublicOnlyRoute = ({ children }) => {
     return <Navigate to="/home" replace />;
   }
   return children;
+};
+
+const StoryRouteRedirect = () => {
+  const location = useLocation();
+  return (
+    <Navigate
+      to="/home"
+      replace
+      state={{ ...(location.state || {}), openStoryModal: true }}
+    />
+  );
 };
 
 const AppLoader = () => (
@@ -121,7 +129,7 @@ const App = () => {
             path="/story"
             element={
               <ProtectedRoute>
-                {page(<Storycontent />, "workspace")}
+                <StoryRouteRedirect />
               </ProtectedRoute>
             }
           />
@@ -153,7 +161,7 @@ const App = () => {
             path="/myprofile"
             element={
               <ProtectedRoute>
-                {page(<MyProfile />)}
+                <Navigate to="/home" replace state={{ openAccountModal: "profile" }} />
               </ProtectedRoute>
             }
           />
@@ -161,7 +169,7 @@ const App = () => {
             path="/settings"
             element={
               <ProtectedRoute>
-                {page(<Settings />)}
+                <Navigate to="/home" replace state={{ openAccountModal: "settings" }} />
               </ProtectedRoute>
             }
           />

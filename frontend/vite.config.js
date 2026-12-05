@@ -15,6 +15,7 @@ export default defineConfig({
   },
   plugins: [react(), tailwindcss()],
   build: {
+    manifest: "vite-manifest.json",
     rollupOptions: {
       output: {
         manualChunks: {
