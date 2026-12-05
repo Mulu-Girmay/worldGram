@@ -8,6 +8,7 @@ const ConversationHeader = ({
   subtitle = "",
   avatarUrl,
   backPath = "/home",
+  onBackClick,
   onSearchClick,
   menuItems = [],
   onMenuAction,
@@ -39,7 +40,7 @@ const ConversationHeader = ({
     <header className={`relative z-30 flex h-[60px] shrink-0 items-center gap-2 border-b border-[#6fa63a]/20 bg-white/90 px-2 shadow-sm backdrop-blur sm:gap-3 sm:px-4 ${className}`}>
       <button
         type="button"
-        onClick={() => navigate(backPath)}
+        onClick={() => (onBackClick ? onBackClick() : navigate(backPath))}
         aria-label="Back to conversations"
         className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[#2f5b2f] transition hover:bg-[#eaf4e2] focus-visible:outline-2 focus-visible:outline-[#4a7f4a]"
       >

@@ -166,43 +166,22 @@ const SideBar = ({
       return;
 
     const participants = [currentUserId, targetUserId];
-    let resolvedChatId = null;
-    let resolvedChat = null;
-
     const createResult = await dispatch(
       createChat({ type: "private", participants }),
     );
-    if (createChat.rejected.match(createResult)) {
-      resolvedChatId = createResult.payload?.chatId || null;
-    }
-
-    const listResult = await dispatch(listChats({ limit: 50 }));
-    if (listChats.fulfilled.match(listResult)) {
-      const chats = listResult.payload?.items || [];
-      resolvedChat =
-        chats.find((chat) => {
-          if (chat?.type !== "private" || !Array.isArray(chat?.participants))
-            return false;
-          const ids = chat.participants.map((p) => String(p?._id || p));
-          return (
-            ids.length === 2 &&
-            ids.includes(String(currentUserId)) &&
-            ids.includes(String(targetUserId))
-          );
-        }) || null;
-
-      if (resolvedChat?._id) {
-        resolvedChatId = resolvedChat._id;
-        dispatch(setCurrentChat(resolvedChat));
-      }
-    }
-
+    const resolvedChatId = createResult.payload?.chatId;
     if (!resolvedChatId) {
-      toast.error("Unable to open private chat right now.");
+      toast.error(
+        createResult.payload?.err ||
+          createResult.payload?.message ||
+          "Unable to open private chat right now.",
+      );
       return;
     }
 
-    navigate("/chat", { state: { chatId: resolvedChatId } });
+    dispatch(setCurrentChat(null));
+    dispatch(listChats({ limit: 50, force: true }));
+    navigate("/home", { replace: true, state: { chatId: resolvedChatId } });
   };
 
   const handleAddContact = async (targetUserId) => {

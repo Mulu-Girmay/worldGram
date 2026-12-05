@@ -119,6 +119,13 @@ const HomePage = () => {
   const storiesStatus = useSelector(selectStoriesStatus);
 
   useEffect(() => {
+    const requestedChatId = location.state?.chatId;
+    if (!requestedChatId) return;
+    setSelectedPane({ type: "chat", id: requestedChatId });
+    navigate("/home", { replace: true, state: null });
+  }, [location.key, location.state, navigate]);
+
+  useEffect(() => {
     const requestedModal = location.state?.openCreationModal;
     if (requestedModal !== "group" && requestedModal !== "channel") return;
     setCreationModal(requestedModal);
@@ -357,7 +364,7 @@ const HomePage = () => {
         className={`relative mx-auto grid h-screen max-w-[1400px] grid-cols-1 gap-0 md:h-[calc(100vh-2rem)] md:gap-3 ${isResizingSidebar ? "select-none cursor-col-resize" : ""}`}
         style={isDesktop ? { gridTemplateColumns: `${sidebarWidth}px minmax(0, 1fr)` } : undefined}
       >
-        <aside className="relative flex min-h-0 min-w-0 flex-col border-r border-[var(--border-color)] bg-[var(--surface-color)] p-3 shadow-[0_12px_30px_rgba(74,127,74,0.12)] md:rounded-2xl md:border">
+        <aside className={`relative min-h-0 min-w-0 flex-col border-r border-[var(--border-color)] bg-[var(--surface-color)] p-3 shadow-[0_12px_30px_rgba(74,127,74,0.12)] md:rounded-2xl md:border ${!isDesktop && selectedPane.type ? "hidden" : "flex"}`}>
           <Nav
             onMenuClick={() => setIsMenuOpen(true)}
             onCreateGroup={() => openCreationModal("group")}
@@ -551,7 +558,7 @@ const HomePage = () => {
           />
         </aside>
 
-        <main className="chat-wallpaper hidden min-h-0 shadow-[0_12px_30px_rgba(74,127,74,0.12)] md:flex md:flex-col md:rounded-2xl md:border md:border-[var(--border-color)]">
+        <main className={`chat-wallpaper min-h-0 shadow-[0_12px_30px_rgba(74,127,74,0.12)] md:flex md:flex-col md:rounded-2xl md:border md:border-[var(--border-color)] ${selectedPane.type ? "flex flex-col" : "hidden"}`}>
           {selectedPane.type === "chat" && selectedPane.id ? (
             <React.Suspense
               fallback={
@@ -565,7 +572,7 @@ const HomePage = () => {
               }
             >
               <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-                <Chat chatId={selectedPane.id} />
+                <Chat chatId={selectedPane.id} onBack={() => setSelectedPane({ type: null, id: null })} />
               </div>
             </React.Suspense>
           ) : selectedPane.type === "channel" && selectedPane.id ? (
@@ -580,8 +587,8 @@ const HomePage = () => {
                 </div>
               }
             >
-              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
-                <Channel />
+              <div className="min-h-0 flex-1 overflow-hidden">
+                <Channel onBack={() => setSelectedPane({ type: null, id: null })} />
               </div>
             </React.Suspense>
           ) : (

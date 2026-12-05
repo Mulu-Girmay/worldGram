@@ -68,7 +68,7 @@ import { selectUser } from "../Redux/userRedux/authSelector";
 import ChannelPostCard from "./ChannelPostCard";
 import LoadingStream from "./LoadingStream";
 
-const Channel = () => {
+const Channel = ({ onBack }) => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
   const {
@@ -872,15 +872,16 @@ const Channel = () => {
     if (!currentChannel?._id || !editChannelForm.name.trim()) return;
     try {
       setChannelActionError("");
+      const updatedData = {
+        "basicInfo.name": editChannelForm.name.trim(),
+        "basicInfo.description": editChannelForm.description.trim(),
+      };
+      if (editChannelForm.userName.trim()) {
+        updatedData["basicInfo.userName"] = editChannelForm.userName.trim();
+      }
       const result = await dispatch(updateChannel({
         id: currentChannel._id,
-        payload: {
-          updatedData: {
-            "basicInfo.name": editChannelForm.name.trim(),
-            "basicInfo.userName": editChannelForm.userName.trim(),
-            "basicInfo.description": editChannelForm.description.trim(),
-          },
-        },
+        payload: { updatedData },
       })).unwrap();
       setChannelActionFeedback(result?.message || "Channel updated");
       refreshCurrentChannel();
@@ -891,7 +892,11 @@ const Channel = () => {
   };
 
   const handleShareChannel = async () => {
-    const shareData = { title: channelTitle, text: currentChannel?.basicInfo?.description || "", url: window.location.href };
+    const inviteToken = currentChannel?.settings?.inviteLink;
+    const channelUrl = inviteToken
+      ? `${window.location.origin}/join-channel?token=${encodeURIComponent(inviteToken)}`
+      : window.location.href;
+    const shareData = { title: channelTitle, text: currentChannel?.basicInfo?.description || "", url: channelUrl };
     try {
       if (navigator.share) await navigator.share(shareData);
       else if (navigator.clipboard?.writeText) {
@@ -935,14 +940,14 @@ const Channel = () => {
       { id: "settings", label: "Channel settings", icon: Settings },
       { id: "permissions", label: "Channel permissions", icon: Users },
     ] : []),
-    { id: "notifications", label: isMuted ? "Turn notifications on" : "Turn notifications off", icon: isMuted ? Bell : BellOff },
+    { id: "notifications", label: isMuting || isUnmuting ? "Updating notifications…" : isMuted ? "Turn notifications on" : "Turn notifications off", icon: isMuted ? Bell : BellOff, disabled: isMuting || isUnmuting },
     { id: "share", label: "Share channel", icon: Share2 },
     ...(isOwnerOrAdmin ? [{ id: "invite", label: inviteLinkBusy ? "Preparing invite link…" : "Copy invite link", icon: Link2, disabled: inviteLinkBusy }] : []),
     ...(currentChannel?.ownership?.ownerId?.toString?.() === currentUserId ? [
       { id: "delete-divider", divider: true },
       { id: "delete", label: "Delete channel", icon: Trash2, danger: true },
     ] : []),
-    ...(!isOwnerOrAdmin ? [{ id: "subscribe", label: isSubscriber ? "Unsubscribe" : "Subscribe", icon: Users }] : []),
+    ...(!isOwnerOrAdmin ? [{ id: "subscribe", label: isSubscribing || isUnsubscribing ? "Updating subscription…" : isSubscriber ? "Unsubscribe" : "Subscribe", icon: Users, disabled: isSubscribing || isUnsubscribing }] : []),
   ];
 
   const visiblePosts = postsLocal.filter((post) => {
@@ -986,12 +991,13 @@ const Channel = () => {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className={`flex min-h-0 flex-col ${onBack ? "h-full" : "h-dvh"}`}>
       <ConversationHeader
         title={channelTitle}
         subtitle={`${channelSubscriberCount} subscribers`}
         avatarUrl={channelAvatar}
         backPath="/home"
+        onBackClick={onBack}
         onSearchClick={() => setShowPostSearch((visible) => !visible)}
         menuItems={channelMenuItems}
         onMenuAction={handleChannelMenuAction}
@@ -1021,15 +1027,6 @@ const Channel = () => {
               className="rounded-xl border border-[#6fa63a]/20 bg-white/75 p-3"
             />
           )}
-          {postsStatus === "succeeded" && visiblePosts.length === 0 && (
-            <div className="grid min-h-36 place-items-center rounded-2xl border border-dashed border-[#6fa63a]/35 bg-white/70 px-4 text-center text-sm text-[var(--text-muted)]">
-              {postSearch.trim()
-                ? "No posts match your search."
-                : isOwnerOrAdmin
-                  ? "Your channel is ready. Share its first update below."
-                  : "No posts in this channel yet."}
-            </div>
-          )}
           {!isOwnerOrAdmin && (
             <p className="rounded-xl bg-white/65 px-3 py-2 text-xs text-[rgba(23,3,3,0.65)]">
               Posts are shared by this channel’s admins.
@@ -1045,7 +1042,9 @@ const Channel = () => {
           {(postsStatus === "succeeded" || postsLocal.length > 0) &&
             (isOwnerOrAdmin ? (
               visiblePosts.length === 0 ? (
-                <p className="text-sm text-[var(--text-muted)]">No posts match your search.</p>
+                <div className="grid min-h-36 place-items-center rounded-2xl border border-dashed border-[#6fa63a]/35 bg-white/70 px-4 text-center text-sm text-[var(--text-muted)]">
+                  {postSearch.trim() ? "No posts match your search." : "Your channel is ready. Share its first update below."}
+                </div>
               ) : (
                 visiblePosts.map((post) => (
                   <ChannelPostCard
@@ -1080,7 +1079,9 @@ const Channel = () => {
                 ))
               )
             ) : visiblePosts.length === 0 ? (
-              <p className="text-sm text-[var(--text-muted)]">No posts match your search.</p>
+              <div className="grid min-h-36 place-items-center rounded-2xl border border-dashed border-[#6fa63a]/35 bg-white/70 px-4 text-center text-sm text-[var(--text-muted)]">
+                {postSearch.trim() ? "No posts match your search." : "No posts in this channel yet."}
+              </div>
             ) : (
               visiblePosts.map((post) => (
                 <ChannelPostCard
@@ -1177,10 +1178,14 @@ const Channel = () => {
               <textarea
                 name="message"
                 value={message}
-                onChange={(e) => setMessage(e.target.value)}
+                onChange={(e) => {
+                  setMessage(e.target.value);
+                  e.currentTarget.style.height = "auto";
+                  e.currentTarget.style.height = `${Math.min(e.currentTarget.scrollHeight, 192)}px`;
+                }}
                 placeholder="Write an update for your subscribers…"
                 rows={3}
-                className="max-h-48 min-h-[88px] w-full resize-y border-0 bg-transparent px-2 py-2 text-sm leading-6 text-[rgba(23,3,3,0.88)] outline-none placeholder:text-[var(--text-muted)] focus:border-0 focus:ring-0"
+                className="min-h-[88px] w-full resize-none overflow-y-auto border-0 bg-transparent px-2 py-2 text-sm leading-6 text-[rgba(23,3,3,0.88)] outline-none placeholder:text-[var(--text-muted)] focus:border-0 focus:ring-0"
               />
               <div className="flex items-center justify-between gap-2 border-t border-[#6fa63a]/15 pt-2">
                 <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-[#2f5b2f] transition hover:bg-[#eaf4e2]">
@@ -1251,34 +1256,6 @@ const Channel = () => {
         >
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-2">
-                {currentUserId && (
-                  <button
-                    type="button"
-                    onClick={isSubscriber ? handleUnsubscribe : handleSubscribe}
-                    disabled={isSubscribing || isUnsubscribing}
-                    className="rounded-lg border border-[#6fa63a]/35 px-3 py-1.5 text-xs font-medium text-[#2f5b2f] hover:bg-[#f3f9ee] disabled:opacity-60"
-                  >
-                    {isSubscribing || isUnsubscribing
-                      ? "Updating..."
-                      : isSubscriber
-                        ? "Unsubscribe"
-                        : "Subscribe"}
-                  </button>
-                )}
-                {currentUserId && (
-                  <button
-                    type="button"
-                    onClick={handleMuteToggle}
-                    disabled={isMuting || isUnmuting}
-                    className="rounded-lg border border-[#6fa63a]/35 px-3 py-1.5 text-xs font-medium text-[#2f5b2f] hover:bg-[#f3f9ee] disabled:opacity-60"
-                  >
-                    {isMuting || isUnmuting
-                      ? "Updating..."
-                      : isMuted
-                        ? "Unmute"
-                        : "Mute"}
-                  </button>
-                )}
                 {isOwnerOrAdmin && (
                   <span className="rounded-full bg-[#6fa63a]/15 px-2 py-1 text-[10px] font-semibold text-[#2f5b2f]">
                     You are{" "}
@@ -1522,6 +1499,40 @@ const Channel = () => {
                 </p>
               )}
             </div>
+        </AppModal>
+      )}
+
+      {channelDialog === "info" && currentChannel && (
+        <AppModal title={channelTitle} description="Channel information" onClose={() => setChannelDialog(null)}>
+          <div className="space-y-3">
+            <div className="flex items-center gap-3 rounded-2xl bg-[#f5f9f1] p-4">
+              {channelAvatar ? <img src={channelAvatar} alt="" className="h-14 w-14 rounded-full object-cover" /> : <div className="grid h-14 w-14 place-items-center rounded-full bg-[#4a7f4a] text-lg font-bold text-white">{channelTitle.charAt(0).toUpperCase()}</div>}
+              <div className="min-w-0"><p className="font-semibold">{channelTitle}</p><p className="text-sm text-[var(--text-muted)]">{channelSubscriberCount} subscribers</p>{currentChannel?.basicInfo?.userName && <p className="text-xs text-[var(--text-muted)]">@{currentChannel.basicInfo.userName}</p>}</div>
+            </div>
+            <p className="whitespace-pre-wrap text-sm leading-6 text-[rgba(23,3,3,0.78)]">{currentChannel?.basicInfo?.description || "No channel description."}</p>
+            <p className="text-xs text-[var(--text-muted)]">{currentChannel?.settings?.isPublic ? "Public channel" : "Private channel"}</p>
+            {channelActionError && <p role="alert" className="text-sm text-red-600">{channelActionError}</p>}
+          </div>
+        </AppModal>
+      )}
+
+      {channelDialog === "edit" && isOwnerOrAdmin && (
+        <AppModal title="Edit channel" description="Update the details people see on your channel." onClose={() => setChannelDialog(null)}>
+          <form className="grid gap-3" onSubmit={handleSaveChannelInfo}>
+            <label className="grid gap-1 text-sm font-medium text-[#355f35]">Channel name<input required value={editChannelForm.name} onChange={(event) => setEditChannelForm((form) => ({ ...form, name: event.target.value }))} className="rounded-xl border border-[#6fa63a]/25 bg-white px-3 py-2 text-sm outline-none focus:border-[#4a7f4a]" /></label>
+            <label className="grid gap-1 text-sm font-medium text-[#355f35]">Username<input value={editChannelForm.userName} onChange={(event) => setEditChannelForm((form) => ({ ...form, userName: event.target.value }))} className="rounded-xl border border-[#6fa63a]/25 bg-white px-3 py-2 text-sm outline-none focus:border-[#4a7f4a]" /></label>
+            <label className="grid gap-1 text-sm font-medium text-[#355f35]">Description<textarea rows={4} value={editChannelForm.description} onChange={(event) => setEditChannelForm((form) => ({ ...form, description: event.target.value }))} className="resize-y rounded-xl border border-[#6fa63a]/25 bg-white px-3 py-2 text-sm outline-none focus:border-[#4a7f4a]" /></label>
+            {(channelActionError || channelError) && <p role="alert" className="text-sm text-red-600">{channelActionError || channelError}</p>}
+            <div className="flex justify-end gap-2"><button type="button" onClick={() => setChannelDialog(null)} className="rounded-xl border border-[#6fa63a]/25 bg-white px-4 py-2 text-sm font-semibold text-[#355f35]">Cancel</button><button type="submit" disabled={!editChannelForm.name.trim()} className="rounded-xl bg-[#4a7f4a] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Save changes</button></div>
+          </form>
+        </AppModal>
+      )}
+
+      {channelDialog === "subscribers" && isOwnerOrAdmin && (
+        <AppModal title="Subscribers" description={`${channelSubscriberCount} people follow this channel.`} onClose={() => setChannelDialog(null)}>
+          <div className="rounded-2xl border border-[#6fa63a]/20 bg-[#f8fbf5] p-4 text-sm leading-6 text-[rgba(23,3,3,0.72)]">
+            Subscriber management is not exposed by the current channel API. You can copy the channel invite link from the menu and subscribers can manage their own subscription.
+          </div>
         </AppModal>
       )}
 

@@ -8,17 +8,21 @@ import { resolveMediaUrl } from "../utils/media";
 
 const QUICK_REACTIONS = ["👍", "❤️", "🔥", "😂", "😍", "😮"];
 
-const resolveMediaSrc = (media) => {
+const resolveMediaInfo = (media) => {
   if (!media) return null;
-  if (typeof media === "string") return resolveMediaUrl(media, "image");
+  if (typeof media === "string") return { src: resolveMediaUrl(media, "image"), type: "image" };
   if (Array.isArray(media) && media.length > 0) {
     const first = media[0];
     if (!first) return null;
-    if (typeof first === "string") return resolveMediaUrl(first, "image");
-    if (first.url) return resolveMediaUrl(first.url, "image");
-    if (first.filename) return resolveMediaUrl(first.filename, "image");
+    if (typeof first === "string") return { src: resolveMediaUrl(first, "image"), type: "image" };
+    const kind = String(first.type || "").toLowerCase().startsWith("video") ? "video" : "image";
+    if (first.url) return { src: resolveMediaUrl(first.url, kind), type: kind };
+    if (first.filename) return { src: resolveMediaUrl(first.filename, kind), type: kind };
   }
-  if (media.url) return resolveMediaUrl(media.url, "image");
+  if (media.url) {
+    const kind = String(media.type || "").toLowerCase().startsWith("video") ? "video" : "image";
+    return { src: resolveMediaUrl(media.url, kind), type: kind };
+  }
   return null;
 };
 
@@ -382,6 +386,9 @@ const ChannelPostCard = ({
 
   if (!post) return null;
   const ch = channel || {};
+  const mediaInfo = resolveMediaInfo(post.media);
+  const mediaIsVideo = String(mediaInfo?.type || "").toLowerCase().includes("video");
+  const authorName = `${post?.authorId?.identity?.firstName || ""} ${post?.authorId?.identity?.lastName || ""}`.trim() || post?.authorId?.identity?.username || ch?.basicInfo?.name || "Channel";
   const reactionOptions = allowedReactions?.length
     ? allowedReactions
     : QUICK_REACTIONS;
@@ -390,10 +397,8 @@ const ChannelPostCard = ({
       ref={postRef}
       className="w-full rounded-2xl border border-[#6fa63a]/20 bg-white/95 p-4 text-[rgba(23,3,3,0.87)] shadow-[0_8px_24px_rgba(47,91,47,0.07)] transition-shadow duration-200 hover:shadow-[0_12px_30px_rgba(47,91,47,0.12)] sm:p-5"
     >
-      <div className="flex items-center justify-between">
-        <p className="rounded-full bg-[var(--secondary-color)]/10 px-2 py-0.5 text-[11px] font-medium text-[var(--btn-color)]">
-          {ch?.basicInfo?.name || "Channel"}
-        </p>
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0"><p className="truncate text-sm font-semibold text-[#2f5b2f]">{authorName}</p><p className="truncate text-[11px] text-[var(--text-muted)]">{ch?.basicInfo?.name || "Channel"}</p></div>
         {post?.isSilent && (
           <span className="text-[10px] text-[rgba(23,3,3,0.65)]">Silent</span>
         )}
@@ -404,16 +409,12 @@ const ChannelPostCard = ({
         </p>
       )}
 
-      {post.media && resolveMediaSrc(post.media) && (
-        <img
-          src={resolveMediaSrc(post.media)}
-          alt="post media"
-          className="mt-4 max-h-[520px] w-full rounded-2xl border border-[#6fa63a]/15 object-cover"
-          draggable={false}
-          onContextMenu={(e) => {
-            if (contentProtection) e.preventDefault();
-          }}
-        />
+      {mediaInfo?.src && (
+        mediaIsVideo ? (
+          <video src={mediaInfo.src} controls playsInline className="mt-4 max-h-[520px] w-full rounded-2xl border border-[#6fa63a]/15 bg-black" onContextMenu={(e) => { if (contentProtection) e.preventDefault(); }} />
+        ) : (
+          <img src={mediaInfo.src} alt="Channel post attachment" className="mt-4 max-h-[520px] w-full rounded-2xl border border-[#6fa63a]/15 object-cover" draggable={false} onContextMenu={(e) => { if (contentProtection) e.preventDefault(); }} />
+        )
       )}
       {isEditing ? (
         <div className="mt-4 space-y-2">
@@ -459,7 +460,7 @@ const ChannelPostCard = ({
           </span>
         </p>
         <p>
-          {post?.createdAt ? new Date(post.createdAt).toLocaleTimeString() : ""}
+          {post?.createdAt ? new Date(post.createdAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : ""}
         </p>
       </div>
 

@@ -3,7 +3,7 @@ import { useSelector } from "react-redux";
 import ConversationHeader from "./ConversationHeader";
 import AppModal from "./AppModal";
 import { useDispatch } from "react-redux";
-import { FileBoxIcon, MoreVertical, Send, Smile, X } from "lucide-react";
+import { FileBoxIcon, Link2, MoreVertical, Send, Smile, X, Info, LogOut, Settings, Trash2, UserPlus, Users } from "lucide-react";
 import { useLocation } from "react-router-dom";
 import { io } from "socket.io-client";
 import GroupManagePanel from "./group/GroupManagePanel";
@@ -41,6 +41,9 @@ import {
   findGroup,
   listGroupTopics,
   setGroupViewMode,
+  deleteGroup,
+  leaveGroup,
+  getGroupInviteLink,
 } from "../Redux/groupRedux/groupThunk";
 import LoadingStream from "./LoadingStream";
 import MessageContextMenu from "./MessageContextMenu";
@@ -113,6 +116,7 @@ const Chat = ({
   messages: messagesProp = null,
   onSend = null,
   onAttach = null,
+  onBack = null,
   composerPlaceholder = "Type a message...",
 }) => {
   const location = useLocation();
@@ -445,14 +449,26 @@ const Chat = ({
     otherParticipant?.AccountStatus?.onlineStatus ||
     "offline";
   const isGroupChat = activeChat?.type === "group";
+  const activeGroup = normalizeId(currentGroup?._id) === normalizeId(resolvedGroupId) ? currentGroup : null;
+  const groupOwnerId = normalizeId(activeGroup?.members?.ownerId);
+  const groupAdminIds = (activeGroup?.members?.admins || []).map(normalizeId);
+  const isGroupOwner = Boolean(groupOwnerId && groupOwnerId === normalizeId(currentUser?._id));
+  const canManageGroup = isGroupOwner || groupAdminIds.includes(normalizeId(currentUser?._id));
+  const canAddGroupMembers = canManageGroup;
   const typingUsers = Object.entries(typingMap)
     .filter(([, isTyping]) => Boolean(isTyping))
     .map(([userId]) => userId);
   const subtitleText = typingUsers.length
     ? "typing..."
     : isGroupChat
-      ? "Group conversation"
+      ? `${activeGroup?.members?.members?.length || 0} members`
       : otherStatus || "offline";
+  const headerTitle = isGroupChat
+    ? activeGroup?.basicInfo?.groupName || title
+    : otherName;
+  const headerAvatar = isGroupChat
+    ? resolveProfileUrl(activeGroup?.basicInfo?.groupPhoto)
+    : otherProfile;
   const otherPhone = otherParticipant?.identity?.phoneNumber || "";
   const phonePrivacy =
     otherParticipant?.privacySettings?.privacyPhoneNumber || "contacts";
@@ -582,7 +598,7 @@ const Chat = ({
   };
 
   const handleMenuAction = (action) => {
-    if (action === "profile") handleOpenProfile();
+    if (action === "profile" || action === "group-settings" || action === "manage-members" || action === "add-members" || action === "group-permissions") handleOpenProfile();
     if (action === "search") setShowSearchBar(true);
     if (action === "markRead" && resolvedChatId) {
       dispatch(markChatRead(resolvedChatId));
@@ -594,6 +610,21 @@ const Chat = ({
           payload: { isMuted: !isMutedForViewer },
         }),
       );
+    }
+    if (action === "leave-group" && resolvedGroupId) {
+      if (!window.confirm("Leave this group?")) return;
+      dispatch(leaveGroup(resolvedGroupId)).unwrap().then(() => navigate("/home", { replace: true })).catch((error) => toast.error(error?.err || error?.message || "Could not leave this group."));
+    }
+    if (action === "delete-group" && resolvedGroupId && isGroupOwner) {
+      if (!window.confirm("Delete this group? This action cannot be undone.")) return;
+      dispatch(deleteGroup(resolvedGroupId)).unwrap().then(() => navigate("/home", { replace: true })).catch((error) => toast.error(error?.err || error?.message || "Could not delete this group."));
+    }
+    if (action === "group-invite" && resolvedGroupId && canManageGroup) {
+      dispatch(getGroupInviteLink(resolvedGroupId)).unwrap().then(async (result) => {
+        if (!result?.inviteLink || !navigator.clipboard?.writeText) throw new Error("Invite link is unavailable.");
+        await navigator.clipboard.writeText(result.inviteLink);
+        toast.success("Invite link copied");
+      }).catch((error) => toast.error(error?.err || error?.message || "Could not copy the invite link."));
     }
   };
 
@@ -729,16 +760,32 @@ const Chat = ({
       />
       <div className="relative z-30 shrink-0">
         <ConversationHeader
-          title={otherName}
+          title={headerTitle}
           subtitle={subtitleText}
-          avatarUrl={otherProfile}
+          avatarUrl={headerAvatar}
           backPath="/home"
+          onBackClick={onBack}
           onSearchClick={handleToggleSearch}
-          menuItems={[
-            { id: "profile", label: isGroupChat ? "Group information and settings" : "View profile" },
+          menuItems={isGroupChat ? [
+            { id: "profile", label: "Group information", icon: Info },
+            ...(canAddGroupMembers ? [{ id: "add-members", label: "Add members", icon: UserPlus }] : []),
+            ...(canManageGroup ? [
+              { id: "manage-members", label: "Manage members", icon: Users },
+              { id: "group-settings", label: "Group settings", icon: Settings },
+              { id: "group-permissions", label: "Group permissions", icon: Settings },
+              { id: "group-invite", label: "Copy invite link", icon: Link2 },
+            ] : []),
             { id: "search", label: "Search messages" },
             { id: "markRead", label: "Mark as read" },
-            { id: "mute", label: isMutedForViewer ? "Unmute chat" : "Mute chat" },
+            { id: "mute", label: isMutedForViewer ? "Turn notifications on" : "Turn notifications off" },
+            { id: "group-actions-divider", divider: true },
+            { id: "leave-group", label: "Leave group", icon: LogOut, danger: true },
+            ...(isGroupOwner ? [{ id: "delete-group", label: "Delete group", icon: Trash2, danger: true }] : []),
+          ] : [
+            { id: "profile", label: "View profile", icon: Info },
+            { id: "search", label: "Search messages" },
+            { id: "markRead", label: "Mark as read" },
+            { id: "mute", label: isMutedForViewer ? "Turn notifications on" : "Turn notifications off" },
           ]}
           onMenuAction={handleMenuAction}
           className="sticky top-0 h-[68px] rounded-none border-x-0 border-t-0 bg-white/95 px-2 shadow-sm backdrop-blur sm:px-4"
@@ -1225,7 +1272,15 @@ const Chat = ({
           onClose={() => setShowGroupSettings(false)}
           size="lg"
         >
-          <GroupManagePanel groupId={resolvedGroupId} />
+          {canManageGroup ? (
+            <GroupManagePanel groupId={resolvedGroupId} />
+          ) : (
+            <div className="space-y-3 rounded-2xl border border-[#6fa63a]/20 bg-white/80 p-4">
+              <p className="text-lg font-semibold text-[#2f5b2f]">{headerTitle}</p>
+              <p className="whitespace-pre-wrap text-sm leading-6 text-[var(--text-muted)]">{activeGroup?.basicInfo?.description || "No group description."}</p>
+              <p className="text-xs text-[var(--text-muted)]">{activeGroup?.members?.members?.length || 0} members</p>
+            </div>
+          )}
         </AppModal>
       )}
 

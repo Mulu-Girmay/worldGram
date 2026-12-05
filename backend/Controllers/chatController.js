@@ -152,7 +152,10 @@ exports.createChat = async (req, res) => {
       }
       const existingChat = await Chat.findOne({
         type: "private",
-        participants: { $all: uniqueParticipants, $size: 2 },
+        participants: mongoose.trusted({
+          $all: uniqueParticipants,
+          $size: 2,
+        }),
       });
       if (existingChat) {
         return res.status(409).json({
