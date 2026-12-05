@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useSelector } from "react-redux";
-import { ProfileNav } from "./Profile";
+import ConversationHeader from "./ConversationHeader";
+import AppModal from "./AppModal";
 import { useDispatch } from "react-redux";
 import { FileBoxIcon, MoreVertical, Send, Smile, X } from "lucide-react";
 import { useLocation } from "react-router-dom";
@@ -136,7 +137,6 @@ const Chat = ({
   const [showProfilePanel, setShowProfilePanel] = useState(false);
   const [showSearchBar, setShowSearchBar] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
-  const [showNavMenu, setShowNavMenu] = useState(false);
   const [replyTarget, setReplyTarget] = useState(null);
   const [reactionBusyMap, setReactionBusyMap] = useState({});
   const [profileTab, setProfileTab] = useState("media");
@@ -175,7 +175,6 @@ const Chat = ({
     setShowSearchBar(false);
     setShowEmojiPicker(false);
     setSearchTerm("");
-    setShowNavMenu(false);
     setReplyTarget(null);
     setTypingMap({});
   }, [resolvedChatId]);
@@ -579,16 +578,10 @@ const Chat = ({
   };
 
   const handleToggleSearch = () => {
-    setShowNavMenu(false);
     setShowSearchBar((prev) => !prev);
   };
 
-  const handleToggleNavMenu = () => {
-    setShowNavMenu((prev) => !prev);
-  };
-
   const handleMenuAction = (action) => {
-    setShowNavMenu(false);
     if (action === "profile") handleOpenProfile();
     if (action === "search") setShowSearchBar(true);
     if (action === "markRead" && resolvedChatId) {
@@ -735,48 +728,21 @@ const Chat = ({
         onShare={() => toast.info("Share feature coming soon")}
       />
       <div className="relative z-30 shrink-0">
-        <ProfileNav
+        <ConversationHeader
           title={otherName}
           subtitle={subtitleText}
           avatarUrl={otherProfile}
           backPath="/home"
-          onProfileClick={handleOpenProfile}
           onSearchClick={handleToggleSearch}
-          onMoreClick={handleToggleNavMenu}
+          menuItems={[
+            { id: "profile", label: isGroupChat ? "Group information and settings" : "View profile" },
+            { id: "search", label: "Search messages" },
+            { id: "markRead", label: "Mark as read" },
+            { id: "mute", label: isMutedForViewer ? "Unmute chat" : "Mute chat" },
+          ]}
+          onMenuAction={handleMenuAction}
           className="sticky top-0 h-[68px] rounded-none border-x-0 border-t-0 bg-white/95 px-2 shadow-sm backdrop-blur sm:px-4"
         />
-        {showNavMenu && (
-          <div className="absolute right-3 top-[calc(100%+0.5rem)] z-40 w-52 rounded-xl border border-[#6fa63a]/25 bg-white p-1 shadow-[0_10px_24px_rgba(0,0,0,0.12)] sm:right-4">
-            <button
-              type="button"
-              onClick={() => handleMenuAction("profile")}
-              className="w-full rounded-lg px-3 py-2 text-left text-xs hover:bg-[#f3f9ee]"
-            >
-              {isGroupChat ? "Open group profile" : "View profile"}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleMenuAction("search")}
-              className="w-full rounded-lg px-3 py-2 text-left text-xs hover:bg-[#f3f9ee]"
-            >
-              Search messages
-            </button>
-            <button
-              type="button"
-              onClick={() => handleMenuAction("markRead")}
-              className="w-full rounded-lg px-3 py-2 text-left text-xs hover:bg-[#f3f9ee]"
-            >
-              Mark as read
-            </button>
-            <button
-              type="button"
-              onClick={() => handleMenuAction("mute")}
-              className="w-full rounded-lg px-3 py-2 text-left text-xs hover:bg-[#f3f9ee]"
-            >
-              {isMutedForViewer ? "Unmute chat" : "Mute chat"}
-            </button>
-          </div>
-        )}
         {showSearchBar && (
           <div className="absolute inset-x-3 top-[calc(100%+0.5rem)] z-40 sm:inset-x-4">
             <input
@@ -1253,28 +1219,14 @@ const Chat = ({
       </div>
 
       {showGroupSettings && isGroupChat && resolvedGroupId && (
-        <div className="fixed inset-0 z-[120]">
-          <div
-            className="absolute inset-0 bg-black/35"
-            onClick={() => setShowGroupSettings(false)}
-          />
-          <aside className="absolute right-0 top-0 h-full w-full max-w-[380px] border-l border-[#6fa63a]/25 bg-[var(--primary-color)] p-3 shadow-[-10px_0_30px_rgba(0,0,0,0.15)]">
-            <div className="mb-3 flex items-center justify-between rounded-xl border border-[#6fa63a]/20 bg-white/70 px-3 py-2">
-              <p className="text-sm font-semibold text-[#2f5b2f]">
-                Group profile
-              </p>
-              <button
-                type="button"
-                onClick={() => setShowGroupSettings(false)}
-                className="rounded-lg border border-[#6fa63a]/30 bg-white p-1 text-[#2f5b2f]"
-                aria-label="Close group settings"
-              >
-                <X size={14} />
-              </button>
-            </div>
-            <GroupManagePanel groupId={resolvedGroupId} />
-          </aside>
-        </div>
+        <AppModal
+          title={title}
+          description="Group information, members, permissions, and settings."
+          onClose={() => setShowGroupSettings(false)}
+          size="lg"
+        >
+          <GroupManagePanel groupId={resolvedGroupId} />
+        </AppModal>
       )}
 
       {showProfilePanel && !isGroupChat && (

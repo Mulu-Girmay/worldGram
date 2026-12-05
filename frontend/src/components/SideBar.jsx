@@ -210,6 +210,7 @@ const SideBar = ({
     if (addContact.fulfilled.match(result)) {
       toast.success("Contact added");
       dispatch(listContacts({ limit: 100 }));
+      await handleContactClick(targetUserId);
       return;
     }
     toast.error(

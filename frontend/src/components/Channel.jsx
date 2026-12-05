@@ -1,6 +1,8 @@
 import React, { useEffect, useState, useCallback } from "react";
-import { ProfileNav } from "./Profile";
-import { FileBoxIcon, SendHorizontal, X } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { Bell, BellOff, FileBoxIcon, Info, Link2, Pencil, SendHorizontal, Settings, Share2, Trash2, Users, X } from "lucide-react";
+import ConversationHeader from "./ConversationHeader";
+import AppModal from "./AppModal";
 import { io } from "socket.io-client";
 import { useDispatch, useSelector } from "react-redux";
 import {
@@ -25,6 +27,8 @@ import {
 } from "../Redux/postRedux/postSelector";
 import {
   myChannel,
+  listChannel,
+  deleteChannel,
   findChannel,
   subscribeChannel,
   unsubscribeChannel,
@@ -65,6 +69,7 @@ import ChannelPostCard from "./ChannelPostCard";
 import LoadingStream from "./LoadingStream";
 
 const Channel = () => {
+  const navigate = useNavigate();
   const dispatch = useDispatch();
   const {
     success: toastSuccess,
@@ -99,6 +104,11 @@ const Channel = () => {
   const socketRef = React.useRef(null);
 
   const [message, setMessage] = useState("");
+  const [postSearch, setPostSearch] = useState("");
+  const [showPostSearch, setShowPostSearch] = useState(false);
+  const [channelDialog, setChannelDialog] = useState(null);
+  const [editChannelForm, setEditChannelForm] = useState({ name: "", userName: "", description: "" });
+  const [postError, setPostError] = useState("");
   const [signatureTitle, setSignatureTitle] = useState("");
   const [isSilentPost, setIsSilentPost] = useState(false);
   const [postSuggestion, setPostSuggestion] = useState("");
@@ -766,6 +776,8 @@ const Channel = () => {
 
   useEffect(() => {
     setShowChannelSettings(false);
+    setChannelDialog(null);
+    setShowPostSearch(false);
   }, [currentChannel?._id]);
   useEffect(() => {
     if (!currentChannel?._id) return;
@@ -785,6 +797,14 @@ const Channel = () => {
         : "👍,❤️,🔥,😂,😍,😮",
     });
   }, [currentChannel?._id]);
+
+  useEffect(() => {
+    setEditChannelForm({
+      name: currentChannel?.basicInfo?.name || "",
+      userName: currentChannel?.basicInfo?.userName || "",
+      description: currentChannel?.basicInfo?.description || "",
+    });
+  }, [currentChannel?._id, currentChannel?.basicInfo?.name, currentChannel?.basicInfo?.userName, currentChannel?.basicInfo?.description]);
 
   const handleSaveChannelSettings = async (e) => {
     e.preventDefault();
@@ -847,10 +867,94 @@ const Channel = () => {
     }
   };
 
+  const handleSaveChannelInfo = async (event) => {
+    event.preventDefault();
+    if (!currentChannel?._id || !editChannelForm.name.trim()) return;
+    try {
+      setChannelActionError("");
+      const result = await dispatch(updateChannel({
+        id: currentChannel._id,
+        payload: {
+          updatedData: {
+            "basicInfo.name": editChannelForm.name.trim(),
+            "basicInfo.userName": editChannelForm.userName.trim(),
+            "basicInfo.description": editChannelForm.description.trim(),
+          },
+        },
+      })).unwrap();
+      setChannelActionFeedback(result?.message || "Channel updated");
+      refreshCurrentChannel();
+      setChannelDialog(null);
+    } catch (error) {
+      setChannelActionError(error?.err || error?.message || "Failed to update channel.");
+    }
+  };
+
+  const handleShareChannel = async () => {
+    const shareData = { title: channelTitle, text: currentChannel?.basicInfo?.description || "", url: window.location.href };
+    try {
+      if (navigator.share) await navigator.share(shareData);
+      else if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareData.url);
+        toastSuccess("Channel link copied");
+      } else toastError("Sharing is not available in this browser.");
+    } catch (error) {
+      if (error?.name !== "AbortError") toastError("Could not share this channel.");
+    }
+  };
+
+  const handleDeleteChannel = async () => {
+    if (!currentChannel?._id || currentChannel?.ownership?.ownerId?.toString?.() !== currentUserId) return;
+    if (!window.confirm(`Delete ${channelTitle}? This action cannot be undone.`)) return;
+    try {
+      await dispatch(deleteChannel(currentChannel._id)).unwrap();
+      dispatch(listChannel({ limit: 20, force: true }));
+      navigate("/home", { replace: true });
+    } catch (error) {
+      toastError(error?.err || error?.message || "Failed to delete channel.");
+    }
+  };
+
+  const handleChannelMenuAction = (action) => {
+    if (action === "info") setChannelDialog("info");
+    if (action === "edit") setChannelDialog("edit");
+    if (action === "subscribers") setChannelDialog("subscribers");
+    if (action === "settings" || action === "permissions") setShowChannelSettings(true);
+    if (action === "notifications") handleMuteToggle();
+    if (action === "share") handleShareChannel();
+    if (action === "invite") handleCopyInviteLink();
+    if (action === "delete") handleDeleteChannel();
+    if (action === "subscribe") isSubscriber ? handleUnsubscribe() : handleSubscribe();
+  };
+
+  const channelMenuItems = [
+    { id: "info", label: "Channel information", icon: Info },
+    ...(isOwnerOrAdmin ? [
+      { id: "edit", label: "Edit channel", icon: Pencil },
+      { id: "subscribers", label: "Manage subscribers", icon: Users, detail: String(channelSubscriberCount) },
+      { id: "settings", label: "Channel settings", icon: Settings },
+      { id: "permissions", label: "Channel permissions", icon: Users },
+    ] : []),
+    { id: "notifications", label: isMuted ? "Turn notifications on" : "Turn notifications off", icon: isMuted ? Bell : BellOff },
+    { id: "share", label: "Share channel", icon: Share2 },
+    ...(isOwnerOrAdmin ? [{ id: "invite", label: inviteLinkBusy ? "Preparing invite link…" : "Copy invite link", icon: Link2, disabled: inviteLinkBusy }] : []),
+    ...(currentChannel?.ownership?.ownerId?.toString?.() === currentUserId ? [
+      { id: "delete-divider", divider: true },
+      { id: "delete", label: "Delete channel", icon: Trash2, danger: true },
+    ] : []),
+    ...(!isOwnerOrAdmin ? [{ id: "subscribe", label: isSubscriber ? "Unsubscribe" : "Subscribe", icon: Users }] : []),
+  ];
+
+  const visiblePosts = postsLocal.filter((post) => {
+    const query = postSearch.trim().toLowerCase();
+    return !query || String(post?.text || "").toLowerCase().includes(query);
+  });
+
   async function handleSubmit(e) {
     e.preventDefault();
     if (!currentChannel || !currentChannel._id) return;
-    if (!message && !mediaFile) return;
+    if (!message.trim() && !mediaFile) return;
+    setPostError("");
     const formData = new FormData();
     formData.append("text", message);
     if (signatureTitle.trim())
@@ -859,12 +963,9 @@ const Channel = () => {
     if (mediaFile) formData.append("media", mediaFile);
     setSubmitting(true);
     try {
-      const action = await dispatch(
+      await dispatch(
         addPost({ channelId: currentChannel._id, formData }),
-      );
-      if (action?.error) console.error("addPost error:", action.error);
-
-      if (action && action.payload) {
+      ).unwrap();
         // refresh posts after successful create
         dispatch(
           getChannelPosts({
@@ -876,84 +977,43 @@ const Channel = () => {
         setSignatureTitle("");
         setIsSilentPost(false);
         setMediaFile(null);
-      }
+      
     } catch (err) {
-      console.error("dispatch(addPost) threw:", err);
+      setPostError(err?.err || err?.message || "Could not publish this update. Please try again.");
     } finally {
       setSubmitting(false);
     }
   }
 
   return (
-    <div className="space-y-4">
-      <ProfileNav
+    <div className="flex h-full min-h-0 flex-col">
+      <ConversationHeader
         title={channelTitle}
         subtitle={`${channelSubscriberCount} subscribers`}
         avatarUrl={channelAvatar}
         backPath="/home"
+        onSearchClick={() => setShowPostSearch((visible) => !visible)}
+        menuItems={channelMenuItems}
+        onMenuAction={handleChannelMenuAction}
+        className="rounded-none border-x-0 border-t-0"
       />
-      <section className="relative mx-auto w-full max-w-4xl overflow-hidden rounded-3xl border border-[#6fa63a]/25 bg-[linear-gradient(145deg,#f7fcf2_0%,#edf7e7_58%,#e5f1dc_100%)] p-3 shadow-[0_16px_35px_rgba(74,127,74,0.1)] sm:p-5">
+      {showPostSearch && (
+        <div className="shrink-0 border-b border-[#6fa63a]/15 bg-white/80 px-3 py-2 sm:px-5">
+          <input
+            type="search"
+            value={postSearch}
+            onChange={(event) => setPostSearch(event.target.value)}
+            placeholder="Search channel posts"
+            aria-label="Search channel posts"
+            autoFocus
+            className="w-full rounded-xl border border-[#6fa63a]/20 bg-[#f8fbf5] px-3 py-2 text-sm outline-none focus:border-[#4a7f4a]/60 focus:ring-2 focus:ring-[#6fa63a]/10"
+          />
+        </div>
+      )}
+      <section className="relative mx-auto flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-[linear-gradient(145deg,#f7fcf2_0%,#edf7e7_58%,#e5f1dc_100%)] p-3 sm:p-5">
         <div className="pointer-events-none absolute -right-10 -top-8 h-28 w-28 rounded-full bg-[#6fa63a]/15 blur-2xl" />
         <div className="pointer-events-none absolute -bottom-10 -left-8 h-32 w-32 rounded-full bg-[#4a7f4a]/10 blur-2xl" />
-
-        <button
-          type="button"
-          onClick={() => {
-            if (currentChannel?._id) setShowChannelSettings(true);
-          }}
-          aria-haspopup="dialog"
-          aria-expanded={showChannelSettings}
-          aria-label={
-            currentChannel?._id
-              ? `Open ${currentChannel?.basicInfo?.name || "channel"} settings`
-              : "Channel settings"
-          }
-          className={`relative mb-4 flex w-full items-center justify-between rounded-2xl border border-[#6fa63a]/25 bg-white/65 px-3 py-2 text-left ${
-            currentChannel?._id ? "cursor-pointer hover:bg-white/80" : ""
-          }`}
-        >
-          <div className="flex items-center gap-3">
-            <div className="h-10 w-10 overflow-hidden rounded-full bg-[#4a7f4a] flex items-center justify-center">
-              {currentChannel?.basicInfo?.photo ? (
-                <img
-                  src={resolveMediaSrc(currentChannel.basicInfo.photo)}
-                  alt={currentChannel?.basicInfo?.name || "Channel"}
-                  loading="lazy"
-                  decoding="async"
-                  className="h-full w-full object-cover"
-                  onError={(e) => {
-                    e.target.style.display = "none";
-                    e.target.nextSibling.style.display = "flex";
-                  }}
-                />
-              ) : null}
-              <div
-                className={`text-xs font-bold text-white ${currentChannel?.basicInfo?.photo ? "hidden" : "flex"} items-center justify-center h-full w-full`}
-              >
-                {currentChannel?.basicInfo?.name?.charAt(0)?.toUpperCase() ||
-                  "C"}
-              </div>
-            </div>
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-[#4a7f4a]">
-                Channel Feed
-              </p>
-              <p className="text-sm font-semibold text-[rgba(23,3,3,0.87)]">
-                {currentChannel?.basicInfo?.name || "Select a channel"}
-              </p>
-              {currentChannel?._id && (
-                <p className="text-[10px] text-[rgba(23,3,3,0.58)]">
-                  Tap to open channel profile settings
-                </p>
-              )}
-            </div>
-          </div>
-          <p className="rounded-full bg-[#6fa63a]/15 px-2.5 py-1 text-xs font-medium text-[#2f5b2f]">
-            {channelSubscriberCount} subscribers
-          </p>
-        </button>
-
-        <div className="relative max-h-[min(62vh,760px)] space-y-4 overflow-y-auto px-0.5 py-1 sm:px-1">
+        <div className="relative min-h-0 flex-1 space-y-4 overflow-y-auto px-0.5 py-1 sm:px-1">
           {postsStatus === "loading" && postsLocal.length === 0 && (
             <LoadingStream
               label="Loading channel posts"
@@ -961,9 +1021,13 @@ const Channel = () => {
               className="rounded-xl border border-[#6fa63a]/20 bg-white/75 p-3"
             />
           )}
-          {postsStatus === "succeeded" && postsLocal.length === 0 && (
+          {postsStatus === "succeeded" && visiblePosts.length === 0 && (
             <div className="grid min-h-36 place-items-center rounded-2xl border border-dashed border-[#6fa63a]/35 bg-white/70 px-4 text-center text-sm text-[var(--text-muted)]">
-              {isOwnerOrAdmin ? "Your channel is ready. Share its first update below." : "No posts in this channel yet."}
+              {postSearch.trim()
+                ? "No posts match your search."
+                : isOwnerOrAdmin
+                  ? "Your channel is ready. Share its first update below."
+                  : "No posts in this channel yet."}
             </div>
           )}
           {!isOwnerOrAdmin && (
@@ -980,10 +1044,10 @@ const Channel = () => {
           )}
           {(postsStatus === "succeeded" || postsLocal.length > 0) &&
             (isOwnerOrAdmin ? (
-              postsLocal.length === 0 ? (
-                <p className="text-sm">No posts yet.</p>
+              visiblePosts.length === 0 ? (
+                <p className="text-sm text-[var(--text-muted)]">No posts match your search.</p>
               ) : (
-                postsLocal.map((post) => (
+                visiblePosts.map((post) => (
                   <ChannelPostCard
                     key={post._id}
                     post={post}
@@ -1015,10 +1079,10 @@ const Channel = () => {
                   />
                 ))
               )
-            ) : postsLocal.length === 0 ? (
-              <p className="text-sm">No posts yet.</p>
+            ) : visiblePosts.length === 0 ? (
+              <p className="text-sm text-[var(--text-muted)]">No posts match your search.</p>
             ) : (
-              postsLocal.map((post) => (
+              visiblePosts.map((post) => (
                 <ChannelPostCard
                   key={post._id}
                   post={post}
@@ -1048,7 +1112,7 @@ const Channel = () => {
               ))
             ))}
 
-          {postsNextCursor && (
+          {postsNextCursor && !postSearch.trim() && (
             <div className="pt-2">
               <button
                 type="button"
@@ -1146,27 +1210,8 @@ const Channel = () => {
                 <button type="button" onClick={() => setMediaFile(null)} aria-label="Remove attached media" className="rounded-full p-1 hover:bg-white/80"><X size={14} /></button>
               </div>
             )}
+            {postError && <p role="alert" className="mt-2 text-xs text-red-600">{postError}</p>}
           </form>
-        )}
-        {!isOwnerOrAdmin && currentUserId && (
-          <div className="mt-4 rounded-2xl border border-[#6fa63a]/30 bg-white/75 p-3">
-            <button
-              type="button"
-              onClick={handleMuteToggle}
-              disabled={isMuting || isUnmuting}
-              className="w-full rounded-xl border border-[#6fa63a]/35 px-3 py-2 text-sm font-medium text-[#2f5b2f] hover:bg-[#f3f9ee] disabled:opacity-60"
-            >
-              {isMuting || isUnmuting
-                ? "Updating..."
-                : isMuted
-                  ? "Unmute Channel"
-                  : "Mute Channel"}
-            </button>
-            <p className="mt-1 text-[11px] text-[rgba(23,3,3,0.6)]">
-              Subscriber actions are read-only here, similar to Telegram
-              channels.
-            </p>
-          </div>
         )}
         {!isOwnerOrAdmin &&
           isSubscriber &&
@@ -1196,35 +1241,15 @@ const Channel = () => {
             </form>
           )}
       </section>
-      <div className="h-2" />
 
       {showChannelSettings && currentChannel?._id && (
-        <div className="fixed inset-0 z-[120]">
-          <div
-            className="absolute inset-0 bg-black/35"
-            onClick={() => setShowChannelSettings(false)}
-          />
-          <aside className="absolute right-0 top-0 h-full w-full max-w-[380px] border-l border-[#6fa63a]/25 bg-[var(--primary-color)] p-3 shadow-[-10px_0_30px_rgba(0,0,0,0.15)]">
-            <div className="mb-3 flex items-center justify-between rounded-xl border border-[#6fa63a]/20 bg-white/70 px-3 py-2">
-              <div>
-                <p className="text-sm font-semibold text-[#2f5b2f]">
-                  Channel profile
-                </p>
-                <p className="text-[11px] text-[rgba(23,3,3,0.62)]">
-                  {channelTitle}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowChannelSettings(false)}
-                className="rounded-lg border border-[#6fa63a]/30 bg-white p-1 text-[#2f5b2f]"
-                aria-label="Close channel settings"
-              >
-                <X size={14} />
-              </button>
-            </div>
-
-            <div className="space-y-3 rounded-xl border border-[#6fa63a]/20 bg-white/75 p-3">
+        <AppModal
+          title="Channel management"
+          description={`${channelTitle} · ${channelSubscriberCount} subscribers`}
+          onClose={() => setShowChannelSettings(false)}
+          size="lg"
+        >
+            <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-2">
                 {currentUserId && (
                   <button
@@ -1497,8 +1522,7 @@ const Channel = () => {
                 </p>
               )}
             </div>
-          </aside>
-        </div>
+        </AppModal>
       )}
 
       {forwardModalOpen && (

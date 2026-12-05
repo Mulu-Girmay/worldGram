@@ -1,4 +1,5 @@
 const User = require("../Models/User");
+const mongoose = require("mongoose");
 const bcrypt = require("bcrypt");
 const { generateAccessToken, generateRefreshToken } = require("../utils/token");
 const sanitizeUser = (user) => {
@@ -218,7 +219,7 @@ exports.searchUsers = async (req, res) => {
       50,
     );
     const query = {
-      _id: { $ne: req.userId },
+      _id: mongoose.trusted({ $ne: req.userId }),
     };
 
     if (q && q.length < 2) {
@@ -229,16 +230,35 @@ exports.searchUsers = async (req, res) => {
       const safeQ = escapeRegex(q);
       const digitsOnly = q.replace(/\D/g, "");
       query.$or = [
-        { "identity.username": { $regex: safeQ, $options: "i" } },
-        { "identity.firstName": { $regex: safeQ, $options: "i" } },
-        { "identity.lastName": { $regex: safeQ, $options: "i" } },
+        {
+          "identity.username": mongoose.trusted({
+            $regex: safeQ,
+            $options: "i",
+          }),
+        },
+        {
+          "identity.firstName": mongoose.trusted({
+            $regex: safeQ,
+            $options: "i",
+          }),
+        },
+        {
+          "identity.lastName": mongoose.trusted({
+            $regex: safeQ,
+            $options: "i",
+          }),
+        },
       ];
 
       if (digitsOnly.length >= 7) {
         query.$or.push({
           $and: [
             { "privacySettings.privacyPhoneNumber": "everyone" },
-            { "identity.phoneNumber": { $regex: escapeRegex(digitsOnly) } },
+            {
+              "identity.phoneNumber": mongoose.trusted({
+                $regex: escapeRegex(digitsOnly),
+              }),
+            },
           ],
         });
       }

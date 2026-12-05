@@ -218,6 +218,7 @@ const Contacts = ({ modal = false, onClose }) => {
     if (addContact.fulfilled.match(result)) {
       toast.success("Contact added");
       dispatch(listContacts({ limit: 200 }));
+      await handleOpenChat(targetUserId);
       return;
     }
     toast.error(
