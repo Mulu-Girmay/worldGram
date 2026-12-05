@@ -1,6 +1,8 @@
 const Channel = require("../Models/Channel");
 const ChannelPost = require("../Models/ChannelPost");
 const ChannelAction = require("../Models/ChannelAction");
+const Message = require("../Models/Message");
+const Group = require("../Models/Group");
 const mongoose = require("mongoose");
 const { reactToEntity } = require("../utils/reaction");
 const { addViewToEntity } = require("../utils/view");
@@ -80,6 +82,106 @@ const logChannelAction = async ({
   } catch (error) {
     console.error("channel action log error:", error?.message || error);
   }
+};
+
+const getDiscussionContext = async (channel) => {
+  const groupId = channel?.settings?.discussionGroupId;
+  if (!groupId) return null;
+  const group = await Group.findById(groupId).select(
+    "basicInfo.groupName members.members",
+  );
+  if (!group) return null;
+  const chat = await Chat.findOne({ type: "group", groupId }).select("_id");
+  if (!chat) return null;
+  return { group, chat };
+};
+
+const createDiscussionMessage = async ({
+  chatId,
+  senderId,
+  text,
+  replyToMessageId = null,
+}) =>
+  Message.create({
+    identity: { chatId, senderId },
+    Relations: { replyToMessageId },
+    state: { readBy: [senderId] },
+    content: { ContentType: "text", text },
+  });
+
+const getPostDiscussionMessage = async ({
+  channel,
+  post,
+  discussionGroupId,
+  chatId,
+}) => {
+  if (
+    String(post.discussionGroupId || "") === String(discussionGroupId) &&
+    post.discussionMessageId
+  ) {
+    const existing = await Message.findById(post.discussionMessageId);
+    if (existing) return { message: existing, created: false };
+  }
+
+  const senderId = post.authorId || channel.ownership?.ownerId;
+  const media = post.media?.[0];
+  const mediaType = String(media?.type || "").toLowerCase();
+  const contentType = mediaType.startsWith("image/")
+    ? "image"
+    : mediaType.startsWith("video/")
+      ? "video"
+      : media
+        ? "file"
+        : "text";
+  const message = await Message.create({
+    identity: { chatId, senderId },
+    state: { readBy: [senderId] },
+    content: {
+      ContentType: contentType,
+      text: post.text || (media ? "" : "Channel post"),
+      mediaURL: media?.url || null,
+      fileSize: media?.size || null,
+    },
+  });
+
+  post.discussionGroupId = discussionGroupId;
+  post.discussionMessageId = message._id;
+  await post.save();
+  return { message, created: true };
+};
+
+const getCommentDiscussionMessage = async ({
+  comment,
+  discussionGroupId,
+  chatId,
+  postMessageId,
+}) => {
+  if (
+    String(comment.discussionGroupId || "") === String(discussionGroupId) &&
+    comment.discussionMessageId
+  ) {
+    const existing = await Message.findById(comment.discussionMessageId);
+    if (existing) return { message: existing, created: false };
+  }
+
+  const message = await createDiscussionMessage({
+    chatId,
+    senderId: comment.authorId,
+    text: comment.text,
+    replyToMessageId: postMessageId,
+  });
+  comment.discussionGroupId = discussionGroupId;
+  comment.discussionMessageId = message._id;
+  return { message, created: true };
+};
+
+const publishDiscussionMessage = async (req, chatId, message) => {
+  const hydrated = await Message.findById(message._id).populate({
+    path: "identity.senderId",
+    select: POST_AUTHOR_SELECT,
+  });
+  const io = req.app.get("io");
+  if (io) io.to(String(chatId)).emit("new-message", hydrated);
 };
 
 exports.addPost = async (req, res) => {
@@ -374,30 +476,63 @@ exports.addCommentToPost = async (req, res) => {
       !channel?.settings?.discussionGroupId
     ) {
       return res.status(403).json({
-        err: "Comments are available only when discussion is enabled",
+        err: "Comments require an enabled discussion group",
       });
     }
 
     const post = await ChannelPost.findOne({ _id: postId, channelId });
     if (!post) return res.status(404).json({ err: "Post not found" });
 
+    const discussion = await getDiscussionContext(channel);
+    if (!discussion) {
+      return res.status(409).json({
+        err: "The linked discussion group is unavailable. Relink the group to enable comments.",
+      });
+    }
+    const { message: postMessage, created: postMessageCreated } =
+      await getPostDiscussionMessage({
+        channel,
+        post,
+        discussionGroupId: discussion.group._id,
+        chatId: discussion.chat._id,
+      });
+    const commentId = new mongoose.Types.ObjectId();
+    const commentMessage = await createDiscussionMessage({
+      chatId: discussion.chat._id,
+      senderId: userId,
+      text: text.trim(),
+      replyToMessageId: postMessage._id,
+    });
     const comment = {
+      _id: commentId,
       authorId: userId,
       text: text.trim(),
       createdAt: new Date(),
+      discussionGroupId: discussion.group._id,
+      discussionMessageId: commentMessage._id,
       replies: [],
     };
-
-    await ChannelPost.updateOne(
-      { _id: post._id },
-      { $push: { comments: comment } },
-    );
+    post.comments.push(comment);
+    try {
+      await post.save();
+    } catch (error) {
+      await Message.deleteOne({ _id: commentMessage._id });
+      throw error;
+    }
+    await Chat.findByIdAndUpdate(discussion.chat._id, {
+      lastMessageId: commentMessage._id,
+    });
+    if (postMessageCreated) {
+      await publishDiscussionMessage(req, discussion.chat._id, postMessage);
+    }
+    await publishDiscussionMessage(req, discussion.chat._id, commentMessage);
     await logChannelAction({
       channelId,
       actorId: userId,
       action: "post_comment_added",
       targetType: "post",
       targetId: postId,
+      meta: { discussionGroupId: discussion.group._id },
     });
 
     return res.status(201).json({ message: "Comment added" });
@@ -427,7 +562,7 @@ exports.replyToComment = async (req, res) => {
       !channel?.settings?.discussionGroupId
     ) {
       return res.status(403).json({
-        err: "Replies are available only when discussion is enabled",
+        err: "Replies require an enabled discussion group",
       });
     }
 
@@ -437,28 +572,149 @@ exports.replyToComment = async (req, res) => {
     const comment = post.comments.id(commentId);
     if (!comment) return res.status(404).json({ err: "Comment not found" });
 
+    const discussion = await getDiscussionContext(channel);
+    if (!discussion) {
+      return res.status(409).json({
+        err: "The linked discussion group is unavailable. Relink the group to enable replies.",
+      });
+    }
+    const { message: postMessage, created: postMessageCreated } =
+      await getPostDiscussionMessage({
+        channel,
+        post,
+        discussionGroupId: discussion.group._id,
+        chatId: discussion.chat._id,
+      });
+    const {
+      message: commentMessage,
+      created: commentMessageCreated,
+    } = await getCommentDiscussionMessage({
+      comment,
+      discussionGroupId: discussion.group._id,
+      chatId: discussion.chat._id,
+      postMessageId: postMessage._id,
+    });
+    if (commentMessageCreated || postMessageCreated) await post.save();
     const reply = {
+      _id: new mongoose.Types.ObjectId(),
       authorId: userId,
       text: text.trim(),
       createdAt: new Date(),
     };
-
-    await ChannelPost.updateOne(
-      { _id: post._id, "comments._id": commentId },
-      { $push: { "comments.$.replies": reply } },
-    );
+    const replyMessage = await createDiscussionMessage({
+      chatId: discussion.chat._id,
+      senderId: userId,
+      text: text.trim(),
+      replyToMessageId: commentMessage._id,
+    });
+    reply.discussionGroupId = discussion.group._id;
+    reply.discussionMessageId = replyMessage._id;
+    comment.replies.push(reply);
+    try {
+      await post.save();
+    } catch (error) {
+      await Message.deleteOne({ _id: replyMessage._id });
+      throw error;
+    }
+    await Chat.findByIdAndUpdate(discussion.chat._id, {
+      lastMessageId: replyMessage._id,
+    });
+    if (postMessageCreated) {
+      await publishDiscussionMessage(req, discussion.chat._id, postMessage);
+    }
+    if (commentMessageCreated) {
+      await publishDiscussionMessage(req, discussion.chat._id, commentMessage);
+    }
+    await publishDiscussionMessage(req, discussion.chat._id, replyMessage);
     await logChannelAction({
       channelId,
       actorId: userId,
       action: "post_comment_replied",
       targetType: "post",
       targetId: postId,
+      meta: { discussionGroupId: discussion.group._id },
     });
 
     return res.status(201).json({ message: "Reply added" });
   } catch (err) {
     console.error(err);
     return res.status(500).json({ err: err.message });
+  }
+};
+
+exports.openPostDiscussion = async (req, res) => {
+  try {
+    const { channelId, postId } = req.params;
+    const channel = await Channel.findById(channelId);
+    if (!channel) return res.status(404).json({ err: "Channel not found" });
+    if (!canViewChannel(channel, req.userId)) {
+      return res.status(403).json({ err: "Not allowed to view this discussion" });
+    }
+    if (
+      !channel.settings?.allowComments ||
+      !channel.settings?.discussionGroupId
+    ) {
+      return res.status(403).json({
+        err: "This channel has no enabled discussion group",
+      });
+    }
+
+    const post = await ChannelPost.findOne({ _id: postId, channelId });
+    if (!post) return res.status(404).json({ err: "Post not found" });
+    const discussion = await getDiscussionContext(channel);
+    if (!discussion) {
+      return res.status(409).json({
+        err: "The linked discussion group is unavailable. Relink the group to enable comments.",
+      });
+    }
+
+    const { message, created: postMessageCreated } = await getPostDiscussionMessage({
+      channel,
+      post,
+      discussionGroupId: discussion.group._id,
+      chatId: discussion.chat._id,
+    });
+    let postChanged = postMessageCreated;
+    for (const comment of post.comments || []) {
+      const {
+        message: commentMessage,
+        created: commentMessageCreated,
+      } = await getCommentDiscussionMessage({
+        comment,
+        discussionGroupId: discussion.group._id,
+        chatId: discussion.chat._id,
+        postMessageId: message._id,
+      });
+      postChanged = postChanged || commentMessageCreated;
+      for (const reply of comment.replies || []) {
+        const existingReply =
+          String(reply.discussionGroupId || "") ===
+            String(discussion.group._id) && reply.discussionMessageId
+            ? await Message.findById(reply.discussionMessageId)
+            : null;
+        if (existingReply) continue;
+        const replyMessage = await createDiscussionMessage({
+          chatId: discussion.chat._id,
+          senderId: reply.authorId,
+          text: reply.text,
+          replyToMessageId: commentMessage._id,
+        });
+        reply.discussionGroupId = discussion.group._id;
+        reply.discussionMessageId = replyMessage._id;
+        postChanged = true;
+      }
+    }
+    if (postChanged) await post.save();
+
+    return res.json({
+      chatId: discussion.chat._id,
+      groupId: discussion.group._id,
+      groupName: discussion.group.basicInfo?.groupName || "Discussion group",
+      messageId: message._id,
+    });
+  } catch (err) {
+    console.error("Failed to open post discussion:", err);
+    return res.status(500).json({ err: "Failed to open post discussion" });
   }
 };
 

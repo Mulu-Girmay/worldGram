@@ -74,17 +74,22 @@ export const listChats = createAsyncThunk(
 
 export const getChatById = createAsyncThunk(
   "chat/getChatById",
-  async (chatId, { getState, rejectWithValue }) => {
+  async (arg, { getState, rejectWithValue }) => {
     try {
+      const { chatId, params = {} } =
+        typeof arg === "string" ? { chatId: arg } : arg || {};
       const token = getState().auth?.accessToken;
-      return await getChatByIdApi(chatId, token);
+      return await getChatByIdApi(chatId, token, params);
     } catch (err) {
       return rejectWithValue(err.response?.data || { message: "fetch chat failed" });
     }
   },
   {
-    condition: (chatId, { getState }) => {
+    condition: (arg, { getState }) => {
+      const { chatId, params = {} } =
+        typeof arg === "string" ? { chatId: arg } : arg || {};
       if (!chatId) return false;
+      if (params?.discussionChannelId || params?.discussionPostId) return true;
       const { currentChat, currentChatStatus, currentChatFetchedAt } =
         getState().chat || {};
       if (String(currentChat?._id || "") !== String(chatId)) return true;

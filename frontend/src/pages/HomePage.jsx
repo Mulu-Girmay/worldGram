@@ -11,11 +11,16 @@ import { useDispatch, useSelector } from "react-redux";
 import {
   getChannelUnreadCount,
   listChannel,
+  searchChannels,
 } from "../Redux/channelRedux/channelThunk";
 import {
   selectChannels,
   selectChannelStatus,
   selectChannelError,
+  selectChannelSearch,
+  selectChannelSearchError,
+  selectChannelSearchQuery,
+  selectChannelSearchStatus,
   selectUnreadCountByChannel,
 } from "../Redux/channelRedux/channelSelector";
 import { selectIsAuthenticated, selectUser } from "../Redux/userRedux/authSelector";
@@ -36,7 +41,10 @@ import { listStories } from "../Redux/storyRedux/storyThunk";
 import { selectStoriesStatus } from "../Redux/storyRedux/storySelector";
 import { setCurrentChat } from "../Redux/chatRedux/chatSlice";
 import { getUnreadCount } from "../Redux/chatRedux/chatThunk";
-import { setCurrentChannel } from "../Redux/channelRedux/channelSlice";
+import {
+  clearChannelSearch,
+  setCurrentChannel,
+} from "../Redux/channelRedux/channelSlice";
 
 const Chat = React.lazy(() => import("../components/Chat"));
 const Channel = React.lazy(() => import("../components/Channel"));
@@ -57,6 +65,7 @@ const HomePage = () => {
   const location = useLocation();
   const [activeFilter, setActiveFilter] = useState("all");
   const [searchValue, setSearchValue] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [creationModal, setCreationModal] = useState(null);
   const [sidebarWidth, setSidebarWidth] = useState(() =>
@@ -108,6 +117,10 @@ const HomePage = () => {
   const channels = useSelector(selectChannels);
   const channelStatus = useSelector(selectChannelStatus);
   const channelError = useSelector(selectChannelError);
+  const channelSearchResults = useSelector(selectChannelSearch);
+  const channelSearchStatus = useSelector(selectChannelSearchStatus);
+  const channelSearchError = useSelector(selectChannelSearchError);
+  const channelSearchQuery = useSelector(selectChannelSearchQuery);
   const unreadCountByChannel = useSelector(selectUnreadCountByChannel);
   const isAuthenticated = useSelector(selectIsAuthenticated);
   const currentUser = useSelector(selectUser);
@@ -123,7 +136,11 @@ const HomePage = () => {
   useEffect(() => {
     const requestedChatId = location.state?.chatId;
     if (!requestedChatId) return;
-    setSelectedPane({ type: "chat", id: requestedChatId });
+    setSelectedPane({
+      type: "chat",
+      id: requestedChatId,
+      discussion: location.state?.discussion || null,
+    });
     navigate("/home", { replace: true, state: null });
   }, [location.key, location.state, navigate]);
 
@@ -218,6 +235,30 @@ const HomePage = () => {
   }, [dispatch, chats, isAuthenticated]);
 
   useEffect(() => {
+    if (!isAuthenticated) return undefined;
+    const refreshUnreadCounts = () => {
+      const now = Date.now();
+      (chats || []).forEach((chat) => {
+        const id = String(chat?._id || "");
+        if (!id) return;
+        unreadFetchRef.current.chats.set(id, now);
+        dispatch(getUnreadCount(id));
+      });
+      (channels || []).forEach((channel) => {
+        const id = String(channel?._id || "");
+        if (!id) return;
+        unreadFetchRef.current.channels.set(id, now);
+        dispatch(getChannelUnreadCount(id));
+      });
+    };
+    const timer = window.setInterval(
+      refreshUnreadCounts,
+      UNREAD_REFRESH_MS,
+    );
+    return () => window.clearInterval(timer);
+  }, [channels, chats, dispatch, isAuthenticated]);
+
+  useEffect(() => {
     if (!isAuthenticated) return;
     if (
       groupsStatus === "idle" ||
@@ -273,6 +314,41 @@ const HomePage = () => {
   }, [activeFilter, channels]);
 
   const normalizedSearch = searchValue.trim().toLowerCase();
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => setDebouncedSearch(normalizedSearch),
+      250,
+    );
+    return () => window.clearTimeout(timer);
+  }, [normalizedSearch]);
+
+  useEffect(() => {
+    if (
+      !isAuthenticated ||
+      activeFilter === "groups" ||
+      debouncedSearch.length < 2
+    ) {
+      dispatch(clearChannelSearch());
+      return;
+    }
+    dispatch(searchChannels({ q: debouncedSearch }));
+  }, [activeFilter, debouncedSearch, dispatch, isAuthenticated]);
+
+  const channelSearchActive =
+    activeFilter !== "groups" && normalizedSearch.length >= 2;
+  const channelSearchLoading =
+    channelSearchActive &&
+    (channelSearchStatus === "loading" ||
+      channelSearchQuery !== normalizedSearch);
+  const channelSearchReady =
+    channelSearchActive &&
+    channelSearchStatus === "succeeded" &&
+    channelSearchQuery === normalizedSearch;
+  const channelsToFilter = channelSearchActive
+    ? channelSearchReady
+      ? channelSearchResults
+      : []
+    : visibleChannels;
   const filteredChats = visibleChats.filter((chat) => {
     if (!normalizedSearch) return true;
     const participant = (chat?.participants || []).find(
@@ -287,7 +363,7 @@ const HomePage = () => {
       .toLowerCase()
       .includes(normalizedSearch),
   );
-  const filteredChannels = visibleChannels.filter((channel) =>
+  const filteredChannels = channelsToFilter.filter((channel) =>
     `${channel?.basicInfo?.name || ""} ${channel?.basicInfo?.description || ""}`
       .toLowerCase()
       .includes(normalizedSearch),
@@ -349,6 +425,15 @@ const HomePage = () => {
     setSelectedPane({ type: "chat", id: chatId });
   };
 
+  const handleDiscussionSelect = ({ chatId, discussion }) => {
+    if (!chatId || !discussion) return;
+    if (!isDesktop) {
+      navigate("/chat", { state: { chatId, discussion } });
+      return;
+    }
+    setSelectedPane({ type: "chat", id: chatId, discussion });
+  };
+
   const handleChannelSelect = (channel) => {
     if (!channel?._id) return;
     dispatch(setCurrentChannel(channel));
@@ -401,16 +486,25 @@ const HomePage = () => {
           <div className="mt-3 min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain rounded-xl bg-transparent p-0.5">
             {activeFilter === "all" && (
               <section className="rounded-2xl border border-[var(--border-color)] bg-white/90 p-2 shadow-sm">
-                {(chatsStatus === "loading" || groupsStatus === "loading" || channelStatus === "loading") && (
+                {(chatsStatus === "loading" ||
+                  groupsStatus === "loading" ||
+                  (channelSearchActive
+                    ? channelSearchLoading
+                    : channelStatus === "loading")) && (
                   <LoadingStream
-                    label="Loading conversations"
+                    label={channelSearchActive ? "Searching channels" : "Loading conversations"}
                     lines={3}
                     className="mb-2 rounded-xl border border-[var(--border-color)] bg-white/80 p-3"
                   />
                 )}
                 {chatsStatus === "failed" && <p className="px-2 py-2 text-xs text-red-600">{chatsError}</p>}
                 {groupsStatus === "failed" && <p className="px-2 py-2 text-xs text-red-600">{groupsError}</p>}
-                {channelStatus === "failed" && <p className="px-2 py-2 text-xs text-red-600">{channelError}</p>}
+                {channelSearchActive &&
+                  !channelSearchLoading &&
+                  channelSearchStatus === "failed" && (
+                    <p className="px-2 py-2 text-xs text-red-600">{channelSearchError}</p>
+                  )}
+                {!channelSearchActive && channelStatus === "failed" && <p className="px-2 py-2 text-xs text-red-600">{channelError}</p>}
                 {allActivityItems.map((entry) => {
                   if (entry.kind === "chat") {
                     return (
@@ -443,7 +537,12 @@ const HomePage = () => {
                     />
                   );
                 })}
-                {chatsStatus !== "loading" && groupsStatus !== "loading" && channelStatus !== "loading" && allActivityItems.length === 0 && (
+                {chatsStatus !== "loading" &&
+                  groupsStatus !== "loading" &&
+                  !(channelSearchActive
+                    ? channelSearchLoading || channelSearchStatus === "failed"
+                    : channelStatus === "loading") &&
+                  allActivityItems.length === 0 && (
                   <EmptyState
                     icon={normalizedSearch ? Search : MessageCircle}
                     title={normalizedSearch ? "No matching conversations" : "No conversations yet"}
@@ -496,14 +595,17 @@ const HomePage = () => {
             </section>}
 
             {activeFilter === "channels" && <section className="rounded-2xl border border-[var(--border-color)] bg-white/90 p-2 shadow-sm">
-            {channelStatus === "loading" && (
+            {(channelSearchActive ? channelSearchLoading : channelStatus === "loading") && (
               <LoadingStream
-                label="Loading channels"
+                label={channelSearchActive ? "Searching channels" : "Loading channels"}
                 lines={3}
                 className="mb-2 rounded-xl border border-[var(--border-color)] bg-white/80 p-3"
               />
             )}
-            {channelStatus === "failed" && (
+            {channelSearchActive && !channelSearchLoading && channelSearchStatus === "failed" && (
+              <p className="px-2 py-2 text-xs text-red-600">{channelSearchError}</p>
+            )}
+            {!channelSearchActive && channelStatus === "failed" && (
               <p className="px-2 py-2 text-xs text-red-600">{channelError}</p>
             )}
             {filteredChannels.map((channel) => (
@@ -515,11 +617,17 @@ const HomePage = () => {
                 unreadCount={unreadCountByChannel?.[channel._id] || 0}
               />
             ))}
-            {channelStatus !== "loading" && filteredChannels.length === 0 && (
+            {!(channelSearchActive ? channelSearchLoading : channelStatus === "loading") &&
+              !(channelSearchActive && channelSearchStatus === "failed") &&
+              filteredChannels.length === 0 && (
               <EmptyState
                 icon={normalizedSearch ? Search : Megaphone}
                 title={normalizedSearch ? "No matching channels" : "No channels yet"}
-                description={normalizedSearch ? "Try another search." : "Create a channel to share updates with subscribers."}
+                description={
+                  normalizedSearch
+                    ? "Try another name. Open a public channel to subscribe and join."
+                    : "Create a channel to share updates with subscribers."
+                }
                 actionLabel={normalizedSearch ? undefined : "Create channel"}
                 onAction={() => openCreationModal("channel")}
               />
@@ -566,7 +674,11 @@ const HomePage = () => {
               }
             >
               <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-                <Chat chatId={selectedPane.id} onBack={() => setSelectedPane({ type: null, id: null })} />
+                <Chat
+                  chatId={selectedPane.id}
+                  discussion={selectedPane.discussion}
+                  onBack={() => setSelectedPane({ type: null, id: null })}
+                />
               </div>
             </React.Suspense>
           ) : selectedPane.type === "channel" && selectedPane.id ? (
@@ -582,7 +694,10 @@ const HomePage = () => {
               }
             >
               <div className="min-h-0 flex-1 overflow-hidden">
-                <Channel onBack={() => setSelectedPane({ type: null, id: null })} />
+                <Channel
+                  onBack={() => setSelectedPane({ type: null, id: null })}
+                  onOpenDiscussion={handleDiscussionSelect}
+                />
               </div>
             </React.Suspense>
           ) : (

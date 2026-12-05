@@ -7,6 +7,7 @@ import {
   forwardPostApi,
   addCommentApi,
   replyToCommentApi,
+  openPostDiscussionApi,
   getChannelPostsApi,
   getChannelPostByIdApi,
   deletePostApi,
@@ -132,6 +133,25 @@ export const replyToPostComment = createAsyncThunk(
     } catch (err) {
       return rejectWithValue(
         err.response?.data || { message: "replying to comment failed" },
+      );
+    }
+  },
+);
+
+export const openPostDiscussion = createAsyncThunk(
+  "post/openPostDiscussion",
+  async ({ channelId, postId }, { getState, rejectWithValue }) => {
+    try {
+      if (!channelId || !postId) {
+        return rejectWithValue({
+          message: "channelId and postId are required",
+        });
+      }
+      const token = getState().auth?.accessToken;
+      return await openPostDiscussionApi(channelId, postId, token);
+    } catch (err) {
+      return rejectWithValue(
+        err.response?.data || { message: "opening discussion failed" },
       );
     }
   },

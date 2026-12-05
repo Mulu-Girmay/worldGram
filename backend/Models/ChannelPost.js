@@ -56,16 +56,40 @@ const channelPostSchema = new mongoose.Schema(
         reactors: [{ type: mongoose.Schema.Types.ObjectId }],
       },
     ],
+    discussionGroupId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Group",
+    },
+    discussionMessageId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Message",
+    },
     comments: [
       {
         authorId: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
         text: String,
         createdAt: { type: Date, default: Date.now },
+        discussionGroupId: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: "Group",
+        },
+        discussionMessageId: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: "Message",
+        },
         replies: [
           {
             authorId: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
             text: String,
             createdAt: { type: Date, default: Date.now },
+            discussionGroupId: {
+              type: mongoose.Schema.Types.ObjectId,
+              ref: "Group",
+            },
+            discussionMessageId: {
+              type: mongoose.Schema.Types.ObjectId,
+              ref: "Message",
+            },
           },
         ],
       },

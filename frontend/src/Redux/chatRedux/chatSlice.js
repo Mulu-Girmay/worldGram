@@ -43,6 +43,7 @@ const initialState = {
   error: null,
   lastActionMessage: null,
   unreadCountByChat: {},
+  unreadRequestByChat: {},
 };
 
 const upsertMessage = (messages, incoming) => {
@@ -359,6 +360,8 @@ const chatSlice = createSlice({
         const userId = action.payload?.userId;
         const chatId = action.payload?.chatId;
         if (chatId && userId) {
+          state.unreadCountByChat[chatId] = 0;
+          delete state.unreadRequestByChat[chatId];
           state.messages = (state.messages || []).map((message) => {
             if (String(message?.identity?.chatId || "") !== String(chatId)) {
               return message;
@@ -390,16 +393,26 @@ const chatSlice = createSlice({
           "Mark chat read failed";
       })
 
-      .addCase(getUnreadCount.pending, (state) => {
+      .addCase(getUnreadCount.pending, (state, action) => {
         state.unreadStatus = "loading";
         state.error = null;
+        state.unreadRequestByChat[action.meta.arg] = action.meta.requestId;
       })
       .addCase(getUnreadCount.fulfilled, (state, action) => {
+        const { chatId, count } = action.payload;
+        if (state.unreadRequestByChat[chatId] !== action.meta.requestId) return;
         state.unreadStatus = "succeeded";
-        state.unreadCountByChat[action.payload.chatId] = action.payload.count;
+        state.unreadCountByChat[chatId] = count;
+        delete state.unreadRequestByChat[chatId];
       })
       .addCase(getUnreadCount.rejected, (state, action) => {
+        if (
+          state.unreadRequestByChat[action.meta.arg] !== action.meta.requestId
+        ) {
+          return;
+        }
         state.unreadStatus = "failed";
+        delete state.unreadRequestByChat[action.meta.arg];
         state.error =
           action.payload?.err ||
           action.payload?.error ||
@@ -476,6 +489,7 @@ const chatSlice = createSlice({
       .addCase(forwardMessage.fulfilled, (state, action) => {
         state.forwardStatus = "succeeded";
         state.lastActionMessage = action.payload?.message || null;
+        updateChatActivity(state, action.payload);
       })
       .addCase(forwardMessage.rejected, (state, action) => {
         state.forwardStatus = "failed";

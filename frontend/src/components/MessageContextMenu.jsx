@@ -110,14 +110,14 @@ const MessageContextMenu = ({
         }`}
         onClick={onClose}
       />
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="fixed inset-0 z-50 flex items-stretch justify-stretch p-0 sm:items-center sm:justify-center sm:p-4">
         <div
           ref={menuRef}
           role="dialog"
           aria-modal="true"
           aria-labelledby="message-options-title"
           onKeyDown={handleDialogKeyDown}
-          className={`relative w-full max-w-sm rounded-2xl bg-white shadow-2xl transition-all duration-150 ease-out ${
+          className={`relative h-[100dvh] max-h-[100dvh] w-full max-w-none overflow-y-auto rounded-none bg-white shadow-2xl transition-all duration-150 ease-out sm:h-auto sm:max-h-[calc(100dvh-2rem)] sm:max-w-sm sm:rounded-2xl ${
             isClosing
               ? "pointer-events-none translate-y-2 scale-95 opacity-0"
               : "micro-pop-in"
@@ -126,12 +126,12 @@ const MessageContextMenu = ({
           <button
             type="button"
             onClick={onClose}
-            className="absolute right-4 top-4 rounded-full p-1 text-gray-400 transition-all duration-150 hover:-translate-y-0.5 hover:scale-105 hover:text-gray-600 active:scale-95"
+            className="absolute right-4 top-[max(1rem,env(safe-area-inset-top))] rounded-full p-2 text-gray-400 transition-all duration-150 hover:-translate-y-0.5 hover:scale-105 hover:text-gray-600 active:scale-95 sm:top-4"
           >
             <X size={20} />
           </button>
 
-          <div className="p-6">
+          <div className="px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(4rem,calc(env(safe-area-inset-top)+3rem))] sm:p-6">
             <h3 id="message-options-title" className="mb-4 text-lg font-semibold text-gray-800">
               Message Options
             </h3>

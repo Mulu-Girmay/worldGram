@@ -3,24 +3,31 @@ import { useSelector } from "react-redux";
 import ConversationHeader from "./ConversationHeader";
 import AppModal from "./AppModal";
 import { useDispatch } from "react-redux";
-import { FileBoxIcon, Link2, MoreVertical, Send, Smile, X, Info, LogOut, Settings, Trash2, UserPlus, Users } from "lucide-react";
-import { useLocation } from "react-router-dom";
+import { FileBoxIcon, Forward, Link2, MoreVertical, Send, Smile, X, Info, LogOut, Settings, Trash2, UserPlus, Users } from "lucide-react";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { io } from "socket.io-client";
 import GroupManagePanel from "./group/GroupManagePanel";
 import { useToast } from "./ToastProvider";
 import Reaction from "./Reaction";
 import {
   selectChatById,
+  selectChats,
   selectCurrentChat,
   selectMessages,
   selectMessagesStatus,
 } from "../Redux/chatRedux/chatSelector";
 import { selectUser } from "../Redux/userRedux/authSelector";
 import {
+  addCommentToPost,
+  replyToPostComment,
+} from "../Redux/postRedux/postThunk";
+import {
   deleteMessage,
   editMessage,
+  forwardMessage,
   getChatById,
   getMessages,
+  listChats,
   markChatRead,
   reactToMessage,
   sendMediaMessage,
@@ -114,13 +121,20 @@ const Chat = ({
   chatId = null,
   currentChat: currentChatProp = null,
   messages: messagesProp = null,
+  discussion: discussionProp = null,
   onSend = null,
   onAttach = null,
   onBack = null,
   composerPlaceholder = "Type a message...",
 }) => {
   const location = useLocation();
-  const routeChatId = location.state?.chatId || null;
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const routeChatId = location.state?.chatId || searchParams.get("chatId") || null;
+  const discussion = discussionProp || location.state?.discussion || null;
+  const isDiscussionMode = Boolean(
+    discussion?.channelId && discussion?.postId,
+  );
   const currentUser = useSelector(selectUser);
   const accessToken = useSelector((state) => state.auth?.accessToken || null);
   const dispatch = useDispatch();
@@ -130,6 +144,7 @@ const Chat = ({
   const selectedChatFromStore = useSelector((state) =>
     chatId || routeChatId ? selectChatById(state, chatId || routeChatId) : null,
   );
+  const chats = useSelector(selectChats);
   const messagesFromStore = useSelector(selectMessages);
   const messagesStatus = useSelector(selectMessagesStatus);
 
@@ -146,6 +161,9 @@ const Chat = ({
   const [profileTab, setProfileTab] = useState("media");
   const [contextMenuMessage, setContextMenuMessage] = useState(null);
   const [isContextMenuOpen, setIsContextMenuOpen] = useState(false);
+  const [showForwardModal, setShowForwardModal] = useState(false);
+  const [forwardDestinationSearch, setForwardDestinationSearch] = useState("");
+  const [forwardingToChatId, setForwardingToChatId] = useState("");
   const [editingMessageId, setEditingMessageId] = useState(null);
   const [editingText, setEditingText] = useState("");
   const currentGroup = useSelector(selectCurrentGroup);
@@ -154,12 +172,24 @@ const Chat = ({
   const [selectedTopicId, setSelectedTopicId] = useState("");
   const [groupViewMode, setGroupViewModeState] = useState("message");
   const messageListRef = useRef(null);
+  const focusedDiscussionRef = useRef("");
   const composerInputRef = useRef(null);
   const isEmbedded = Boolean(chatId || currentChatProp || messagesProp);
 
+  const requestedChatId = chatId || routeChatId;
   const activeChat =
-    currentChatProp || selectedChatFromStore || currentChatFromStore || null;
-  const renderedMessages = messagesProp || messagesFromStore || [];
+    currentChatProp ||
+    selectedChatFromStore ||
+    (normalizeId(currentChatFromStore?._id) === normalizeId(requestedChatId)
+      ? currentChatFromStore
+      : requestedChatId
+        ? null
+        : currentChatFromStore) ||
+    null;
+  const renderedMessages = useMemo(
+    () => messagesProp || messagesFromStore || [],
+    [messagesProp, messagesFromStore],
+  );
 
   const title = useMemo(() => {
     if (activeChat?.title) return activeChat.title;
@@ -168,6 +198,51 @@ const Chat = ({
   }, [activeChat]);
 
   const resolvedChatId = activeChat?._id || chatId || routeChatId || null;
+  const forwardTargets = useMemo(() => {
+    const query = forwardDestinationSearch.trim().toLowerCase();
+    return (chats || [])
+      .filter(
+        (chat) =>
+          chat?._id &&
+          String(chat._id) !== String(resolvedChatId) &&
+          (chat.type === "private" || chat.type === "group"),
+      )
+      .map((chat) => {
+        const otherParticipant = (chat.participants || []).find(
+          (participant) =>
+            normalizeId(participant) !== normalizeId(currentUser?._id),
+        );
+        const group = (groups || []).find(
+          (entry) => normalizeId(entry?._id) === normalizeId(chat.groupId),
+        );
+        const identity = otherParticipant?.identity || {};
+        const title =
+          chat.title ||
+          (chat.type === "group"
+            ? chat.groupId?.basicInfo?.groupName ||
+              group?.basicInfo?.groupName ||
+              "Group chat"
+            : `${identity.firstName || ""} ${identity.lastName || ""}`.trim() ||
+              identity.username ||
+              "Private chat");
+        return { chat, title };
+      })
+      .filter(({ chat, title }) => {
+        if (!query) return true;
+        const username = (chat.participants || [])
+          .map((participant) => participant?.identity?.username || "")
+          .join(" ");
+        return `${title} ${username} ${chat.type}`
+          .toLowerCase()
+          .includes(query);
+      });
+  }, [
+    chats,
+    currentUser?._id,
+    forwardDestinationSearch,
+    groups,
+    resolvedChatId,
+  ]);
   const resolvedGroupId =
     activeChat?.type === "group"
       ? activeChat?.groupId?._id || activeChat?.groupId || null
@@ -181,21 +256,38 @@ const Chat = ({
     setSearchTerm("");
     setReplyTarget(null);
     setTypingMap({});
-  }, [resolvedChatId]);
+  }, [resolvedChatId, discussion?.postId]);
 
   useEffect(() => {
     if (!resolvedChatId) return;
-    dispatch(getChatById(resolvedChatId));
-    dispatch(markChatRead(resolvedChatId));
-  }, [dispatch, resolvedChatId]);
+    const params = isDiscussionMode
+      ? {
+          discussionChannelId: discussion.channelId,
+          discussionPostId: discussion.postId,
+        }
+      : {};
+    dispatch(getChatById({ chatId: resolvedChatId, params }));
+    if (!isDiscussionMode) dispatch(markChatRead(resolvedChatId));
+  }, [
+    dispatch,
+    resolvedChatId,
+    isDiscussionMode,
+    discussion?.channelId,
+    discussion?.postId,
+  ]);
 
   useEffect(() => {
-    if (!resolvedGroupId) return;
+    if (!resolvedGroupId || isDiscussionMode) return;
     dispatch(findGroup(resolvedGroupId));
     dispatch(listGroupTopics(resolvedGroupId));
-  }, [dispatch, resolvedGroupId]);
+  }, [dispatch, resolvedGroupId, isDiscussionMode]);
 
   useEffect(() => {
+    if (isDiscussionMode) {
+      setGroupViewModeState("message");
+      setSelectedTopicId("");
+      return;
+    }
     const nextMode = currentGroup?.settings?.defaultViewMode || "message";
     setGroupViewModeState(nextMode);
     if (nextMode === "message") {
@@ -204,18 +296,56 @@ const Chat = ({
     }
     const firstTopic = (groupTopics || [])[0]?._id || "";
     setSelectedTopicId(firstTopic);
-  }, [currentGroup?.settings?.defaultViewMode, groupTopics]);
+  }, [currentGroup?.settings?.defaultViewMode, groupTopics, isDiscussionMode]);
 
   useEffect(() => {
     if (!resolvedChatId) return;
-    const params =
-      groupViewMode === "topic" && selectedTopicId
+    const params = isDiscussionMode
+      ? {
+          discussionChannelId: discussion.channelId,
+          discussionPostId: discussion.postId,
+        }
+      : groupViewMode === "topic" && selectedTopicId
         ? { topicId: selectedTopicId }
         : {};
     dispatch(getMessages({ chatId: resolvedChatId, params }));
-  }, [dispatch, resolvedChatId, groupViewMode, selectedTopicId]);
+  }, [
+    dispatch,
+    resolvedChatId,
+    groupViewMode,
+    selectedTopicId,
+    isDiscussionMode,
+    discussion?.channelId,
+    discussion?.postId,
+  ]);
 
   useEffect(() => {
+    if (
+      !isDiscussionMode ||
+      !discussion?.messageId ||
+      messagesStatus !== "succeeded"
+    ) {
+      return;
+    }
+    const focusKey = `${resolvedChatId}:${discussion.messageId}`;
+    if (focusedDiscussionRef.current === focusKey) return;
+    const target = document.getElementById(`message-${discussion.messageId}`);
+    if (!target) return;
+    focusedDiscussionRef.current = focusKey;
+    target.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  }, [
+    discussion?.messageId,
+    isDiscussionMode,
+    messagesStatus,
+    renderedMessages,
+    resolvedChatId,
+  ]);
+
+  useEffect(() => {
+    if (isDiscussionMode) {
+      socketRef.current = null;
+      return undefined;
+    }
     const socket = io(SOCKET_BASE_URL, {
       withCredentials: true,
       auth: accessToken ? { token: accessToken } : {},
@@ -226,11 +356,11 @@ const Chat = ({
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [accessToken]);
+  }, [accessToken, isDiscussionMode]);
 
   useEffect(() => {
     const socket = socketRef.current;
-    if (!socket || !resolvedChatId) return;
+    if (!socket || !resolvedChatId || isDiscussionMode) return;
 
     socket.emit("join-chat", resolvedChatId);
     const handleIncomingMessage = (message) => {
@@ -303,11 +433,18 @@ const Chat = ({
       socket.off("user-status", handleUserStatus);
       socket.off("chat-typing", handleChatTyping);
     };
-  }, [dispatch, resolvedChatId, currentUser?._id]);
+  }, [dispatch, resolvedChatId, currentUser?._id, isDiscussionMode]);
 
   useEffect(() => {
     const socket = socketRef.current;
-    if (!socket || !resolvedChatId || !currentUser?._id) return;
+    if (
+      !socket ||
+      !resolvedChatId ||
+      !currentUser?._id ||
+      isDiscussionMode
+    ) {
+      return;
+    }
     const isTyping = Boolean(draft.trim());
     socket.emit("typing", { chatId: resolvedChatId, isTyping });
 
@@ -316,7 +453,7 @@ const Chat = ({
       socket.emit("typing", { chatId: resolvedChatId, isTyping: false });
     }, 1200);
     return () => window.clearTimeout(timer);
-  }, [draft, resolvedChatId, currentUser?._id]);
+  }, [draft, resolvedChatId, currentUser?._id, isDiscussionMode]);
 
   const handleSend = async () => {
     const text = draft.trim();
@@ -330,6 +467,45 @@ const Chat = ({
     const senderId = currentUser?._id || null;
     if (!senderId) {
       toast.error("Unable to resolve current user.");
+      return;
+    }
+
+    if (isDiscussionMode) {
+      const request = replyTarget?.discussionCommentId
+        ? replyToPostComment({
+            channelId: discussion.channelId,
+            postId: discussion.postId,
+            commentId: replyTarget.discussionCommentId,
+            text,
+          })
+        : addCommentToPost({
+            channelId: discussion.channelId,
+            postId: discussion.postId,
+            text,
+          });
+      const result = await dispatch(request);
+      if (
+        addCommentToPost.rejected.match(result) ||
+        replyToPostComment.rejected.match(result)
+      ) {
+        toast.error(
+          result.payload?.err ||
+            result.payload?.message ||
+            "Failed to post comment",
+        );
+        return;
+      }
+      setDraft("");
+      setReplyTarget(null);
+      dispatch(
+        getMessages({
+          chatId: resolvedChatId,
+          params: {
+            discussionChannelId: discussion.channelId,
+            discussionPostId: discussion.postId,
+          },
+        }),
+      );
       return;
     }
 
@@ -449,7 +625,12 @@ const Chat = ({
     otherParticipant?.AccountStatus?.onlineStatus ||
     "offline";
   const isGroupChat = activeChat?.type === "group";
-  const activeGroup = normalizeId(currentGroup?._id) === normalizeId(resolvedGroupId) ? currentGroup : null;
+  const activeGroup =
+    normalizeId(currentGroup?._id) === normalizeId(resolvedGroupId)
+      ? currentGroup
+      : typeof activeChat?.groupId === "object"
+        ? activeChat.groupId
+        : null;
   const groupOwnerId = normalizeId(activeGroup?.members?.ownerId);
   const groupAdminIds = (activeGroup?.members?.admins || []).map(normalizeId);
   const isGroupOwner = Boolean(groupOwnerId && groupOwnerId === normalizeId(currentUser?._id));
@@ -458,7 +639,9 @@ const Chat = ({
   const typingUsers = Object.entries(typingMap)
     .filter(([, isTyping]) => Boolean(isTyping))
     .map(([userId]) => userId);
-  const subtitleText = typingUsers.length
+  const subtitleText = isDiscussionMode
+    ? "Channel post discussion"
+    : typingUsers.length
     ? "typing..."
     : isGroupChat
       ? `${activeGroup?.members?.members?.length || 0} members`
@@ -718,11 +901,47 @@ const Chat = ({
     }
   };
 
+  const handleOpenForwardModal = () => {
+    if (!resolvedChatId || !contextMenuMessage?._id) return;
+    setForwardDestinationSearch("");
+    setShowForwardModal(true);
+    dispatch(listChats({ limit: 50, force: true }));
+  };
+
+  const handleForwardMessage = async (destinationChat) => {
+    if (!resolvedChatId || !contextMenuMessage?._id || !destinationChat?._id) {
+      return;
+    }
+    setForwardingToChatId(destinationChat._id);
+    const result = await dispatch(
+      forwardMessage({
+        chatId: resolvedChatId,
+        messageId: contextMenuMessage._id,
+        destination: {
+          id: destinationChat._id,
+          type: destinationChat.type === "group" ? "group" : "chat",
+        },
+      }),
+    );
+    setForwardingToChatId("");
+    if (forwardMessage.fulfilled.match(result)) {
+      toast.success("Message forwarded");
+      setShowForwardModal(false);
+      setContextMenuMessage(null);
+    } else {
+      toast.error(
+        result.payload?.err ||
+          result.payload?.message ||
+          "Could not forward this message",
+      );
+    }
+  };
+
   return (
     <div
       className={`flex ${isEmbedded ? "h-full min-h-0" : "h-[100dvh] min-h-0"} w-full flex-col overflow-hidden bg-[var(--primary-color)]`}
     >
-      <MessageContextMenu
+      {!isDiscussionMode && <MessageContextMenu
         isOpen={isContextMenuOpen}
         onClose={() => setIsContextMenuOpen(false)}
         message={contextMenuMessage}
@@ -754,10 +973,10 @@ const Chat = ({
         onReact={(emoji) =>
           handleReactMessage(contextMenuMessage, emoji)
         }
-        onForward={() => toast.info("Forward feature coming soon")}
+        onForward={handleOpenForwardModal}
         onPin={() => toast.info("Pin feature coming soon")}
         onShare={() => toast.info("Share feature coming soon")}
-      />
+      />}
       <div className="relative z-30 shrink-0">
         <ConversationHeader
           title={headerTitle}
@@ -766,7 +985,7 @@ const Chat = ({
           backPath="/home"
           onBackClick={onBack}
           onSearchClick={handleToggleSearch}
-          menuItems={isGroupChat ? [
+          menuItems={isDiscussionMode ? [] : isGroupChat ? [
             { id: "profile", label: "Group information", icon: Info },
             ...(canAddGroupMembers ? [{ id: "add-members", label: "Add members", icon: UserPlus }] : []),
             ...(canManageGroup ? [
@@ -804,7 +1023,7 @@ const Chat = ({
         )}
       </div>
 
-      {isGroupChat && currentGroup?.settings?.topicsEnabled && (
+      {!isDiscussionMode && isGroupChat && currentGroup?.settings?.topicsEnabled && (
         <div className="shrink-0 border-b border-[#6fa63a]/15 bg-white/70 px-3 py-2 sm:px-5">
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -867,7 +1086,7 @@ const Chat = ({
         </div>
       )}
 
-      {typingUsers.length > 0 && !isGroupChat && (
+      {!isDiscussionMode && typingUsers.length > 0 && !isGroupChat && (
         <div className="shrink-0 border-b border-[#6fa63a]/10 bg-[#f6faf2] px-4 py-1.5 text-xs text-[#355f35]">
           {otherName} is typing <span className="typing-dot" />
           <span className="typing-dot" />
@@ -956,6 +1175,7 @@ const Chat = ({
             return (
               <div
                 key={message?._id || `${senderId}-${message?.createdAt}`}
+                id={message?._id ? `message-${message._id}` : undefined}
                 className={`message-row group/message flex items-end gap-2 ${isOwn ? "justify-end" : "justify-start"}`}
               >
                 {!isOwn && (
@@ -983,11 +1203,11 @@ const Chat = ({
                   }`}
                 >
                 <div
-                  onContextMenu={(e) => {
+                  onContextMenu={!isDiscussionMode ? (e) => {
                     e.preventDefault();
                     handleOpenMessageContextMenu(message);
-                  }}
-                  onTouchStart={(e) => {
+                  } : undefined}
+                  onTouchStart={!isDiscussionMode ? (e) => {
                     const touch = e.touches[0];
                     const startX = touch.clientX;
                     const startY = touch.clientY;
@@ -1022,21 +1242,21 @@ const Chat = ({
                       "touchmove",
                       handleTouchMove,
                     );
-                  }}
+                  } : undefined}
                   className={`group/bubble relative w-fit max-w-full rounded-2xl px-3 py-2 text-sm shadow-sm ${
                     isOwn
                       ? "rounded-br-sm bg-[var(--btn-color)] text-white"
                       : "rounded-bl-sm bg-white text-[rgba(23,3,3,0.87)]"
                   }`}
                 >
-                  <button
+                  {!isDiscussionMode && <button
                     type="button"
                     onClick={() => handleOpenMessageContextMenu(message)}
                     aria-label="Message actions"
                     className="absolute -right-2 -top-2 rounded-full border border-[#6fa63a]/20 bg-white/95 p-1 text-[#355f35] opacity-100 shadow-sm transition sm:opacity-0 sm:group-hover/message:opacity-100 sm:group-focus-within/message:opacity-100"
                   >
                     <MoreVertical size={14} />
-                  </button>
+                  </button>}
                   {editingMessageId === message?._id ? (
                     <div className="space-y-2">
                       <textarea
@@ -1118,6 +1338,8 @@ const Chat = ({
                     onClick={() =>
                       setReplyTarget({
                         _id: message?._id,
+                        discussionCommentId:
+                          message?.discussionCommentId || null,
                         text:
                           text || (mediaURL ? "Media message" : "(no text)"),
                         sender: senderName,
@@ -1150,7 +1372,7 @@ const Chat = ({
                     ))}
                   </div>
                 )}
-                <div className={`message-reaction-toolbar mt-1 flex flex-wrap items-center gap-1 ${isOwn ? "justify-end" : "justify-start"}`}>
+                {!isDiscussionMode && <div className={`message-reaction-toolbar mt-1 flex flex-wrap items-center gap-1 ${isOwn ? "justify-end" : "justify-start"}`}>
                   {QUICK_REACTIONS.map((emoji) => (
                     <button
                       key={`${message?._id}-${emoji}`}
@@ -1172,7 +1394,7 @@ const Chat = ({
                     triggerClassName="rounded-full border border-[#6fa63a]/35 bg-white/90 px-2 py-0.5 text-xs text-[#355f35]"
                     popupClassName="border-[#6fa63a]/35"
                   />
-                </div>
+                </div>}
                 </div>
               </div>
             );
@@ -1243,7 +1465,7 @@ const Chat = ({
               <Smile size={20} />
             </button>
 
-            <label className="grid h-[42px] w-[42px] shrink-0 cursor-pointer place-items-center rounded-full text-[#557451] transition hover:bg-[#eef6e8]">
+            {!isDiscussionMode && <label className="grid h-[42px] w-[42px] shrink-0 cursor-pointer place-items-center rounded-full text-[#557451] transition hover:bg-[#eef6e8]">
               <FileBoxIcon size={19} />
               <input
                 type="file"
@@ -1252,7 +1474,7 @@ const Chat = ({
                 className="hidden"
                 onChange={handleAttach}
               />
-            </label>
+            </label>}
             <button
               onClick={handleSend}
               type="button"
@@ -1284,13 +1506,60 @@ const Chat = ({
         </AppModal>
       )}
 
+      {showForwardModal && (
+        <AppModal
+          title="Forward message"
+          description="Choose a conversation to send this message to."
+          onClose={() => setShowForwardModal(false)}
+        >
+          <div className="space-y-3">
+            <input
+              type="search"
+              value={forwardDestinationSearch}
+              onChange={(event) =>
+                setForwardDestinationSearch(event.target.value)
+              }
+              placeholder="Search conversations"
+              aria-label="Search forwarding destinations"
+              className="w-full rounded-xl border border-[#6fa63a]/30 bg-white px-3 py-2 text-sm outline-none focus:border-[#4a7f4a] focus:ring-2 focus:ring-[#6fa63a]/20"
+            />
+            <div className="max-h-80 space-y-2 overflow-y-auto">
+              {forwardTargets.map(({ chat, title }) => (
+                <button
+                  key={chat._id}
+                  type="button"
+                  disabled={Boolean(forwardingToChatId)}
+                  onClick={() => handleForwardMessage(chat)}
+                  className="flex w-full items-center justify-between gap-3 rounded-xl border border-[#6fa63a]/20 bg-white px-3 py-3 text-left transition hover:bg-[#f3f8ee] disabled:cursor-wait disabled:opacity-60"
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-semibold text-[#2f5b2f]">
+                      {title}
+                    </span>
+                    <span className="block text-xs capitalize text-[var(--text-muted)]">
+                      {chat.type} conversation
+                    </span>
+                  </span>
+                  <Forward size={17} className="shrink-0 text-[#4a7f4a]" />
+                </button>
+              ))}
+              {forwardTargets.length === 0 && (
+                <p className="rounded-xl bg-white/70 px-3 py-6 text-center text-sm text-[var(--text-muted)]">
+                  No matching conversations available.
+                </p>
+              )}
+            </div>
+          </div>
+        </AppModal>
+      )}
+
       {showProfilePanel && !isGroupChat && (
         <div className="fixed inset-0 z-[130]">
           <div
             className="absolute inset-0 bg-black/35"
             onClick={() => setShowProfilePanel(false)}
           />
-          <aside className="absolute right-0 top-0 h-full w-full max-w-[340px] border-l border-[#6fa63a]/25 bg-[var(--primary-color)] p-3 shadow-[-10px_0_30px_rgba(0,0,0,0.15)]">
+          <aside className="absolute right-0 top-0 h-full w-full max-w-[340px] overflow-y-auto overscroll-contain border-l border-[#6fa63a]/25 bg-[var(--primary-color)] p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[-10px_0_30px_rgba(0,0,0,0.15)]">
             <div className="mb-3 flex items-center justify-between rounded-xl border border-[#6fa63a]/20 bg-white/70 px-3 py-2">
               <p className="text-sm font-semibold text-[#2f5b2f]">Profile</p>
               <button

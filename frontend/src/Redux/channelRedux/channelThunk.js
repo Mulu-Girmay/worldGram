@@ -46,6 +46,25 @@ export const listChannel = createAsyncThunk(
     },
   },
 );
+export const searchChannels = createAsyncThunk(
+  "channel/searchChannels",
+  async ({ q }, { getState, rejectWithValue }) => {
+    try {
+      const query = String(q || "").trim();
+      if (query.length < 2) {
+        return rejectWithValue({
+          message: "Enter at least two characters to search channels.",
+        });
+      }
+      const token = getState().auth?.accessToken;
+      return await listChannelApi(token, { q: query, limit: 20 });
+    } catch (err) {
+      return rejectWithValue(
+        err.response?.data || { message: "searching channels failed" },
+      );
+    }
+  },
+);
 export const myChannel = createAsyncThunk(
   "myChannel",
   async (params = {}, { getState, rejectWithValue }) => {

@@ -327,7 +327,7 @@ const Contacts = ({ modal = false, onClose }) => {
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search contacts or users"
               aria-label="Search contacts or users"
-              className="ml-auto min-w-[220px] rounded-lg border border-[#6fa63a]/25 bg-white px-3 py-2 text-sm outline-none focus:border-[#4a7f4a]"
+              className="w-full min-w-0 rounded-lg border border-[#6fa63a]/25 bg-white px-3 py-2 text-sm outline-none focus:border-[#4a7f4a] sm:ml-auto sm:w-auto sm:min-w-[220px]"
             />
           </div>
 
@@ -431,7 +431,7 @@ const Contacts = ({ modal = false, onClose }) => {
                 return (
                   <div
                     key={entry._id}
-                    className="flex items-center gap-2 rounded-xl border border-[#6fa63a]/15 bg-white px-2 py-2"
+                    className="flex flex-wrap items-center gap-2 rounded-xl border border-[#6fa63a]/15 bg-white px-2 py-2"
                   >
                     <input
                       type="checkbox"
@@ -454,7 +454,7 @@ const Contacts = ({ modal = false, onClose }) => {
                     <button
                       type="button"
                       onClick={() => handleOpenChat(userId)}
-                      className="min-w-0 flex-1 text-left"
+                      className="min-w-0 flex-1 basis-28 text-left"
                     >
                       <p className="truncate text-sm font-semibold text-[rgba(23,3,3,0.88)]">
                         {entry.displayName}
@@ -476,21 +476,22 @@ const Contacts = ({ modal = false, onClose }) => {
                     <button
                       type="button"
                       onClick={() => handleToggleFavorite(entry)}
-                      className="rounded-md border border-[#6fa63a]/25 px-2 py-1 text-[10px]"
+                      className="min-h-9 rounded-md border border-[#6fa63a]/25 px-2 py-1 text-[10px]"
                     >
                       {entry.isFavorite ? "Unstar" : "Star"}
                     </button>
                     <button
                       type="button"
                       onClick={() => handleToggleBlocked(entry)}
-                      className="rounded-md border border-[#6fa63a]/25 px-2 py-1 text-[10px]"
+                      className="min-h-9 rounded-md border border-[#6fa63a]/25 px-2 py-1 text-[10px]"
                     >
                       {entry.isBlocked ? "Unblock" : "Block"}
                     </button>
                     <button
                       type="button"
                       onClick={() => handleRemoveSingle(entry._id)}
-                      className="rounded-md border border-red-300 px-2 py-1 text-[10px] text-red-700"
+                      aria-label={`Remove ${entry.displayName} from contacts`}
+                      className="grid min-h-9 min-w-9 place-items-center rounded-md border border-red-300 px-2 py-1 text-[10px] text-red-700"
                     >
                       <UserMinus size={12} />
                     </button>
@@ -575,7 +576,7 @@ const Contacts = ({ modal = false, onClose }) => {
                       type="button"
                       onClick={() => handleAddContact(user?._id)}
                       disabled={mutateStatus === "loading"}
-                      className="rounded-md border border-[#6fa63a]/25 px-2 py-1 text-[11px] text-[#2f5b2f] disabled:opacity-60"
+                      className="min-h-9 shrink-0 rounded-full border border-[#6fa63a]/25 px-3 py-1 text-[11px] text-[#2f5b2f] disabled:opacity-60"
                     >
                       Add
                     </button>

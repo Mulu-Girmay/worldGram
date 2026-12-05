@@ -1,0 +1,19 @@
+{
+  "id": "/",
+  "name": "WorldGram",
+  "short_name": "WorldGram",
+  "description": "Connect, communicate, and share with people through WorldGram.",
+  "start_url": "/home",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait",
+  "background_color": "#f5faef",
+  "theme_color": "#4a7f4a",
+  "icons": [
+    { "src": "/worldgram-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/worldgram-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/worldgram-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/worldgram-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

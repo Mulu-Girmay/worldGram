@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import {
-  MessageSquare, Eye, MoreVertical, Send, Copy, Edit2, Forward,
-  Pin, Reply, Share2, Trash2,
+  MessageSquare, Eye, MoreVertical, Copy, Edit2, Forward,
+  Pin, Share2, Trash2,
 } from "lucide-react";
 import Reaction from "./Reaction";
 import { useSelector } from "react-redux";
@@ -39,28 +39,20 @@ const ChannelPostCard = ({
   onForward,
   onPin,
   onCopy,
-  onReply,
+  onOpenDiscussion,
   onShare,
   onReact,
   onView,
-  onAddComment,
   allowedReactions = [],
   commentsEnabled = true,
   contentProtection = false,
 }) => {
   const [showMenu, setShowMenu] = useState(false);
-  const [commentText, setCommentText] = useState("");
-  const [replyOpen, setReplyOpen] = useState({});
   const [hasViewed, setHasViewed] = useState(false);
-  const [showComments, setShowComments] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [editText, setEditText] = useState(post?.text || "");
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState("");
-  const [commentError, setCommentError] = useState("");
-  const [replyError, setReplyError] = useState("");
-  const [submittingComment, setSubmittingComment] = useState(false);
-  const [submittingReplyId, setSubmittingReplyId] = useState(null);
   const [actionBusy, setActionBusy] = useState("");
   const [actionError, setActionError] = useState("");
   const [displayReactions, setDisplayReactions] = useState(
@@ -68,7 +60,6 @@ const ChannelPostCard = ({
   );
   const [displayComments, setDisplayComments] = useState(post?.comments || []);
   const postRef = useRef(null);
-  const commentInputRef = useRef(null);
   const menuRef = useRef(null);
   const {
     success: toastSuccess,
@@ -82,28 +73,6 @@ const ChannelPostCard = ({
   );
   const commentsCount = displayComments?.length || 0;
   const signature = post?.authorSignature;
-
-  const resolveAuthorLabel = (author) => {
-    if (!author) return "Unknown user";
-    if (typeof author === "object") {
-      const directFirst = author?.firstName || "";
-      const directLast = author?.lastName || "";
-      const directFull = `${directFirst} ${directLast}`.trim();
-      if (directFull) return directFull;
-      if (author?.username) return `@${author.username}`;
-      const first = author?.identity?.firstName || "";
-      const last = author?.identity?.lastName || "";
-      const full = `${first} ${last}`.trim();
-      if (full) return full;
-      if (author?.identity?.username) return `@${author.identity.username}`;
-      if (author?._id && String(author._id) === currentUserId) return "You";
-      return "Unknown user";
-    }
-    const raw = String(author);
-    if (raw === currentUserId) return "You";
-    if (/^[a-f0-9]{24}$/i.test(raw)) return "Unknown user";
-    return raw;
-  };
 
   useEffect(() => {
     setEditText(post?.text || "");
@@ -218,13 +187,12 @@ const ChannelPostCard = ({
       .catch(() => toastError("Failed to copy text"));
   };
 
-  const handleReply = () => {
+  const handleOpenDiscussion = () => {
     if (!commentsEnabled) {
       toastInfo("Comments are disabled for this channel.");
       return;
     }
-    setShowComments(true);
-    setTimeout(() => commentInputRef.current?.focus(), 0);
+    onOpenDiscussion?.(post);
   };
 
   const handleShare = () => {
@@ -324,85 +292,6 @@ const ChannelPostCard = ({
     }
   };
 
-  const submitComment = async () => {
-    if (!commentsEnabled) {
-      toastInfo("Comments are disabled for this channel.");
-      return;
-    }
-    if (!commentText || !commentText.trim()) return;
-    const tempComment = {
-      _id: `temp-comment-${Date.now()}`,
-      authorId: currentUserId || "you",
-      text: commentText.trim(),
-      createdAt: new Date().toISOString(),
-      replies: [],
-      optimistic: true,
-    };
-    try {
-      setCommentError("");
-      setSubmittingComment(true);
-      setDisplayComments((prev) => [...(prev || []), tempComment]);
-      if (onAddComment) await onAddComment(post, commentText.trim());
-      setCommentText("");
-    } catch (err) {
-      setDisplayComments((prev) =>
-        (prev || []).filter((c) => c._id !== tempComment._id),
-      );
-      setCommentError(
-        err?.err || err?.message || "Failed to save comment. Please try again.",
-      );
-    } finally {
-      setSubmittingComment(false);
-    }
-  };
-
-  const submitReply = async (commentId, text) => {
-    if (!commentsEnabled) {
-      toastInfo("Replies are disabled for this channel.");
-      return;
-    }
-    if (!text || !text.trim()) return;
-    const tempReplyId = `temp-reply-${Date.now()}`;
-    const tempReply = {
-      _id: tempReplyId,
-      authorId: currentUserId || "you",
-      text: text.trim(),
-      createdAt: new Date().toISOString(),
-      optimistic: true,
-    };
-    try {
-      setReplyError("");
-      setSubmittingReplyId(commentId);
-      setDisplayComments((prev) =>
-        (prev || []).map((comment) =>
-          (comment?._id || comment?.createdAt) === commentId
-            ? { ...comment, replies: [...(comment?.replies || []), tempReply] }
-            : comment,
-        ),
-      );
-      if (onReply) await onReply(post, commentId, text.trim());
-      setReplyOpen((s) => ({ ...s, [commentId]: false }));
-    } catch (err) {
-      setDisplayComments((prev) =>
-        (prev || []).map((comment) =>
-          (comment?._id || comment?.createdAt) === commentId
-            ? {
-                ...comment,
-                replies: (comment?.replies || []).filter(
-                  (reply) => reply?._id !== tempReplyId,
-                ),
-              }
-            : comment,
-        ),
-      );
-      setReplyError(
-        err?.err || err?.message || "Failed to save reply. Please try again.",
-      );
-    } finally {
-      setSubmittingReplyId(null);
-    }
-  };
-
   if (!post) return null;
   const ch = channel || {};
   const mediaInfo = resolveMediaInfo(post.media);
@@ -418,7 +307,7 @@ const ChannelPostCard = ({
   const hasCurrentUserReaction = (reaction) =>
     (reaction?.reactors || []).some((id) => (id?.toString?.() || String(id)) === currentUserId);
   const actionItems = [
-    ...(commentsEnabled && onReply ? [{ label: "Reply", icon: Reply, onClick: handleReply }] : []),
+    ...(commentsEnabled && onOpenDiscussion ? [{ label: "Open discussion", icon: MessageSquare, onClick: handleOpenDiscussion }] : []),
     ...(!contentProtection && onCopy ? [{ label: "Copy text", icon: Copy, onClick: handleCopy }] : []),
     ...(!contentProtection && onForward ? [{ label: "Forward", icon: Forward, onClick: handleForward }] : []),
     ...(canPin && onPin ? [{ label: "Pin post", icon: Pin, onClick: handlePin }] : []),
@@ -454,7 +343,7 @@ const ChannelPostCard = ({
                 <React.Fragment key={label}>
                   {danger && index > 0 && <div className="my-1 border-t border-[#6fa63a]/15" />}
                   <button type="button" role="menuitem" onClick={() => { setShowMenu(false); onClick(); }} className={`flex min-h-10 w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm transition hover:bg-[#f4f8f1] ${danger ? "text-red-600 hover:bg-red-50" : "text-[#344535]"}`}>
-                    <Icon size={16} aria-hidden="true" />{label}
+                    {React.createElement(Icon, { size: 16, "aria-hidden": true })}{label}
                   </button>
                 </React.Fragment>
               )) : <p className="px-3 py-2 text-xs text-[var(--text-muted)]">No actions available</p>}
@@ -534,11 +423,12 @@ const ChannelPostCard = ({
         <button
           type="button"
           className="inline-flex min-h-9 items-center gap-2 rounded-full px-3 text-sm text-[#486349] transition hover:bg-[#f3f8ef] disabled:cursor-not-allowed disabled:opacity-60"
-          onClick={() => setShowComments((v) => !v)}
-          disabled={!commentsEnabled}
+          onClick={handleOpenDiscussion}
+          disabled={!commentsEnabled || !onOpenDiscussion}
+          aria-label={`Open discussion, ${commentsCount} ${commentsCount === 1 ? "comment" : "comments"}`}
         >
           <MessageSquare size={14} />
-          <span>{!commentsEnabled ? "Comments off" : showComments ? "Hide comments" : "Comments"}</span>
+          <span>{!commentsEnabled ? "Comments off" : "Comments"}</span>
           {commentsEnabled && <span className="text-xs text-[var(--text-muted)]">{commentsCount}</span>}
         </button>
       </div>
@@ -554,111 +444,6 @@ const ChannelPostCard = ({
         )}
         {actionError && (
           <p className="mb-2 text-xs text-red-600">{actionError}</p>
-        )}
-
-        {showComments && commentsEnabled && (
-          <div className="space-y-2 mt-2">
-              {(displayComments || []).map((c) => (
-              <div key={c._id || c.createdAt} className="rounded-xl bg-[#f8faf6] px-3 py-3">
-                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                  <span className="text-xs font-semibold text-[#385d3b]">{resolveAuthorLabel(c.authorId)}</span>
-                  <time className="text-[10px] text-[var(--text-muted)]">{c.createdAt ? new Date(c.createdAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : ""}</time>
-                </div>
-                <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-[#303a31]">{c.text}</p>
-                {(c.replies || []).length > 0 && <div className="mt-3 space-y-2 border-l-2 border-[#6fa63a]/20 pl-3">
-                  {(c.replies || []).map((r) => (
-                    <div key={r._id || r.createdAt} className="text-sm text-[#465247]">
-                      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                        <span className="text-xs font-medium text-[#547256]">{resolveAuthorLabel(r.authorId)}</span>
-                        <time className="text-[10px] text-[var(--text-muted)]">{r.createdAt ? new Date(r.createdAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : ""}</time>
-                      </div>
-                      <p className="mt-0.5 whitespace-pre-wrap break-words">{r.text}</p>
-                    </div>
-                  ))}
-                </div>}
-                <div className="mt-2 flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setReplyOpen((s) => ({
-                        ...s,
-                        [c._id || c.createdAt]: true,
-                      }))
-                    }
-                    className="min-h-8 rounded-full px-2 text-xs font-medium text-[#4a7f4a] hover:bg-white"
-                  >
-                    Reply
-                  </button>
-                  {replyOpen[c._id || c.createdAt] && (
-                    <div className="mt-2 flex w-full min-w-0 gap-2">
-                      <input
-                        placeholder="Write reply"
-                        aria-label="Write a reply"
-                        className="min-w-0 flex-1 rounded-full border border-[#6fa63a]/20 bg-white px-3 py-2 text-sm outline-none focus:border-[#4a7f4a]/60"
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" && !e.shiftKey) {
-                            e.preventDefault();
-                            submitReply(c._id || c.createdAt, e.target.value);
-                            e.target.value = "";
-                          }
-                        }}
-                      />
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          const input = e.target.previousElementSibling;
-                          submitReply(c._id || c.createdAt, input.value);
-                          input.value = "";
-                        }}
-                        disabled={submittingReplyId === (c._id || c.createdAt)}
-                        className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full bg-[#4a7f4a] px-3 text-xs font-semibold text-white hover:bg-[#3f6e3f] disabled:opacity-60"
-                      >
-                        <Send size={13} />{submittingReplyId === (c._id || c.createdAt) ? "Sending" : "Send"}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {commentError && (
-          <p className="mt-2 text-xs text-red-600">{commentError}</p>
-        )}
-        {replyError && (
-          <p className="mt-2 text-xs text-red-600">{replyError}</p>
-        )}
-        {showComments && commentsEnabled && commentsCount === 0 && (
-          <p className="mt-2 text-xs text-gray-500">No comments yet</p>
-        )}
-
-        {showComments && commentsEnabled && (
-          <div className="mt-2 flex gap-2">
-            <input
-              ref={commentInputRef}
-              id={`comment-input-${post._id}`}
-              value={commentText}
-              onChange={(e) => setCommentText(e.target.value)}
-              placeholder="Write a comment"
-              className="min-w-0 flex-1 rounded-full border border-[#6fa63a]/20 bg-[#f8fbf5] px-4 py-2.5 text-sm outline-none transition focus:border-[#4a7f4a]/60 focus:bg-white"
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  submitComment();
-                }
-              }}
-            />
-            <button
-              type="button"
-              onClick={submitComment}
-              aria-label={submittingComment ? "Posting comment" : "Post comment"}
-              className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full bg-[#4a7f4a] px-3.5 text-sm font-semibold text-white transition hover:bg-[#3f6e3f] disabled:opacity-60"
-              disabled={!commentText.trim() || submittingComment}
-            >
-              <Send size={15} />{submittingComment ? "Posting" : "Post"}
-            </button>
-          </div>
         )}
       </div>
     </div>

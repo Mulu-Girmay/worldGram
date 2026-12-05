@@ -560,7 +560,7 @@ const Storycontent = () => {
             className="absolute inset-0 bg-black/35 transition-opacity duration-150 micro-pop-in"
             onClick={() => setShowSettings(false)}
           />
-          <aside className="absolute right-0 top-0 h-full w-full max-w-[340px] border-l border-[#6fa63a]/25 bg-[var(--primary-color)] p-3 shadow-[-10px_0_30px_rgba(0,0,0,0.15)] micro-pop-in">
+          <aside className="absolute right-0 top-0 h-full w-full max-w-[340px] overflow-y-auto overscroll-contain border-l border-[#6fa63a]/25 bg-[var(--primary-color)] p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[-10px_0_30px_rgba(0,0,0,0.15)] micro-pop-in">
             <div className="mb-3 flex items-center justify-between rounded-xl border border-[#6fa63a]/20 bg-white/70 px-3 py-2">
               <p className="text-sm font-semibold text-[#2f5b2f]">
                 Story settings

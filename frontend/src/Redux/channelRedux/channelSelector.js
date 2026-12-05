@@ -16,6 +16,16 @@ export const selectChannelStatus = (state) => state.channel.channelStatus;
 export const selectNextCursor = (state) => state.channel.nextCursor;
 export const selectChannelInitialized = (state) => state.channel.initialized;
 export const selectChannelError = (state) => state.channel.error;
+export const selectChannelSearch = createSelector(
+  selectChannelState,
+  (s) => s?.channelSearch || EMPTY_ARRAY,
+);
+export const selectChannelSearchStatus = (state) =>
+  state.channel.channelSearchStatus;
+export const selectChannelSearchError = (state) =>
+  state.channel.channelSearchError;
+export const selectChannelSearchQuery = (state) =>
+  state.channel.channelSearchQuery;
 
 export const selectMyChannels = createSelector(
   selectChannelState,

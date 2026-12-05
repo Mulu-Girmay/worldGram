@@ -6,7 +6,7 @@ const AppModal = ({ title, description, onClose, children, size = "md" }) => {
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const sizeClass =
-    size === "lg" ? "max-w-2xl" : size === "sm" ? "max-w-md" : "max-w-xl";
+    size === "lg" ? "sm:max-w-2xl" : size === "sm" ? "sm:max-w-md" : "sm:max-w-xl";
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -29,7 +29,7 @@ const AppModal = ({ title, description, onClose, children, size = "md" }) => {
   }, []);
 
   return (
-    <div className="fixed inset-0 z-[160] flex items-center justify-center p-3 sm:p-6">
+    <div className="fixed inset-0 z-[160] flex items-stretch justify-stretch p-0 sm:items-center sm:justify-center sm:p-6">
       <button
         type="button"
         className="absolute inset-0 bg-[#173017]/40 backdrop-blur-sm"
@@ -59,9 +59,9 @@ const AppModal = ({ title, description, onClose, children, size = "md" }) => {
         role="dialog"
         aria-modal="true"
         aria-labelledby="app-modal-title"
-        className={`relative flex max-h-[calc(100dvh-1.5rem)] w-full ${sizeClass} flex-col overflow-hidden rounded-3xl border border-[#6fa63a]/30 bg-[var(--surface-color)] text-[rgba(23,3,3,0.87)] shadow-[0_24px_80px_rgba(23,48,23,0.28)] sm:max-h-[calc(100dvh-3rem)]`}
+        className={`relative flex h-[100dvh] max-h-[100dvh] w-full max-w-none flex-col overflow-hidden border-0 bg-[var(--surface-color)] text-[rgba(23,3,3,0.87)] sm:h-auto sm:max-h-[calc(100dvh-3rem)] ${sizeClass} sm:rounded-3xl sm:border sm:border-[#6fa63a]/30 sm:shadow-[0_24px_80px_rgba(23,48,23,0.28)]`}
       >
-        <header className="flex shrink-0 items-start justify-between gap-4 border-b border-[#6fa63a]/20 bg-[linear-gradient(120deg,#f8fdf3_0%,#edf7e6_55%,#e2f0d7_100%)] px-5 py-4 sm:px-6">
+        <header className="flex shrink-0 items-start justify-between gap-3 border-b border-[#6fa63a]/20 bg-[linear-gradient(120deg,#f8fdf3_0%,#edf7e6_55%,#e2f0d7_100%)] px-4 pb-3 pt-[max(1rem,env(safe-area-inset-top))] sm:gap-4 sm:px-6 sm:py-4">
           <div className="min-w-0">
             <h2 id="app-modal-title" className="text-base font-semibold text-[#2f5b2f]">
               {title}
@@ -81,7 +81,7 @@ const AppModal = ({ title, description, onClose, children, size = "md" }) => {
             <X size={18} />
           </button>
         </header>
-        <div className="min-h-0 overflow-y-auto p-4 sm:p-6">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6">{children}</div>
       </section>
     </div>
   );

@@ -27,9 +27,10 @@ export const listChatsApi = async (params = {}, token) => {
   return data;
 };
 
-export const getChatByIdApi = async (chatId, token) => {
+export const getChatByIdApi = async (chatId, token, params = {}) => {
   const { data } = await api.get(`/chats/${chatId}`, {
     headers: authHeaders(token),
+    params,
   });
   return data;
 };
@@ -129,7 +130,7 @@ export const forwardMessageApi = async (
 ) => {
   const { data } = await api.post(
     `/chats/forwardMessage/${chatId}/${messageId}`,
-    destination,
+    { destination },
     {
       headers: authHeaders(token),
     },

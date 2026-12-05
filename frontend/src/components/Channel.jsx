@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Bell, BellOff, FileBoxIcon, Info, Link2, Pencil, SendHorizontal, Settings, Share2, Trash2, Users, X } from "lucide-react";
 import ConversationHeader from "./ConversationHeader";
 import AppModal from "./AppModal";
@@ -14,9 +14,8 @@ import {
   unpinPost,
   addView,
   reactToPost,
-  addCommentToPost,
-  replyToPostComment,
   forwardPost,
+  openPostDiscussion,
 } from "../Redux/postRedux/postThunk";
 import { useToast } from "./ToastProvider";
 import {
@@ -28,6 +27,7 @@ import {
 import {
   myChannel,
   listChannel,
+  getChannelUnreadCount,
   deleteChannel,
   findChannel,
   subscribeChannel,
@@ -43,6 +43,8 @@ import {
   getChannelAnalytics,
   suggestPost,
 } from "../Redux/channelRedux/channelThunk";
+import { listGroups } from "../Redux/groupRedux/groupThunk";
+import { selectGroups } from "../Redux/groupRedux/groupSelector";
 import { resolveMediaUrl } from "../utils/media";
 import { SOCKET_BASE_URL } from "../utils/socket";
 import {
@@ -68,8 +70,9 @@ import { selectUser } from "../Redux/userRedux/authSelector";
 import ChannelPostCard from "./ChannelPostCard";
 import LoadingStream from "./LoadingStream";
 
-const Channel = ({ onBack }) => {
+const Channel = ({ onBack, onOpenDiscussion }) => {
   const navigate = useNavigate();
+  const location = useLocation();
   const dispatch = useDispatch();
   const {
     success: toastSuccess,
@@ -77,6 +80,10 @@ const Channel = ({ onBack }) => {
     info: toastInfo,
   } = useToast();
   const currentChannel = useSelector(selectCurrentChannel);
+  const routeChannelId = new URLSearchParams(location.search).get("channelId");
+  const groups = useSelector(selectGroups);
+  const groupsStatus = useSelector((state) => state.group?.groupsStatus);
+  const groupsError = useSelector((state) => state.group?.error);
   const myChannels = useSelector(selectMyChannels);
   const myChannelsStatus = useSelector(selectMyChannelsStatus);
   const subscribeStatus = useSelector(selectSubscribeStatus);
@@ -96,6 +103,12 @@ const Channel = ({ onBack }) => {
   const postsStatus = useSelector(selectPostsStatus);
   const postsNextCursor = useSelector(selectPostsNextCursor);
   const user = useSelector(selectUser);
+
+  useEffect(() => {
+    if (routeChannelId && String(currentChannel?._id || "") !== routeChannelId) {
+      dispatch(findChannel(routeChannelId));
+    }
+  }, [currentChannel?._id, dispatch, routeChannelId]);
   const analytics = useSelector((state) =>
     selectChannelAnalyticsForId(state, currentChannel?._id),
   );
@@ -140,6 +153,7 @@ const Channel = ({ onBack }) => {
   const [channelSettingsForm, setChannelSettingsForm] = useState({
     showAuthorSignatures: false,
     allowComments: true,
+    discussionGroupId: "",
     allowSuggestedPosts: false,
     contentProtection: false,
     allowedReactions: "👍,❤️,🔥,😂,😍,😮",
@@ -154,6 +168,11 @@ const Channel = ({ onBack }) => {
       );
     }
   }, [dispatch, currentChannel]);
+
+  useEffect(() => {
+    if (!showChannelSettings) return;
+    dispatch(listGroups({ limit: 50, force: true }));
+  }, [dispatch, showChannelSettings]);
 
   useEffect(() => {
     setPostsLocal(posts || []);
@@ -218,15 +237,33 @@ const Channel = ({ onBack }) => {
     const admins = currentChannel?.ownership?.admins || [];
     const uid = user._id || user.id || null;
     if (!uid) return false;
-    try {
-      if (ownerId && ownerId.toString() === uid.toString()) return true;
-    } catch (e) {}
-    return admins.map((a) => a.toString()).includes(uid.toString());
+    const normalizedUid = String(uid);
+    return (
+      String(ownerId?._id || ownerId || "") === normalizedUid ||
+      admins.some(
+        (admin) => String(admin?._id || admin || "") === normalizedUid,
+      )
+    );
   }, [currentChannel, user]);
 
   const currentUserId = React.useMemo(
     () => (user?._id || user?.id || "").toString(),
     [user],
+  );
+  const eligibleDiscussionGroups = (groups || []).filter((group) => {
+    const ownerId = group?.members?.ownerId?._id || group?.members?.ownerId;
+    const admins = (group?.members?.admins || []).map(
+      (admin) => admin?._id || admin,
+    );
+    return (
+      String(ownerId || "") === currentUserId ||
+      admins.some((adminId) => String(adminId || "") === currentUserId)
+    );
+  });
+  const linkedDiscussionGroupId = String(
+    currentChannel?.settings?.discussionGroupId?._id ||
+      currentChannel?.settings?.discussionGroupId ||
+      "",
   );
 
   const isSubscriber = React.useMemo(() => {
@@ -247,6 +284,10 @@ const Channel = ({ onBack }) => {
   const isUpdatingPermissions = adminPermissionsStatus === "loading";
   const isSuggestingPost = suggestPostStatus === "loading";
   const channelTitle = currentChannel?.basicInfo?.name || "Channel";
+  const commentsEnabled = Boolean(
+    channelPostSettings?.allowComments &&
+      channelPostSettings?.hasDiscussionGroup,
+  );
   const channelSubscriberCount = Number(
     currentChannel?.audience?.subscriberCount ??
       currentChannel?.audience?.subscribers?.length ??
@@ -689,66 +730,46 @@ const Channel = ({ onBack }) => {
     async (post, userId) => {
       if (!userId || !currentChannel?._id) return;
 
-      dispatch(
+      const result = await dispatch(
         addView({
           channelId: currentChannel._id,
           postId: post._id,
         }),
       );
+      if (addView.fulfilled.match(result)) {
+        dispatch(getChannelUnreadCount(currentChannel._id));
+      }
     },
     [dispatch, currentChannel?._id],
   );
 
-  const handleAddComment = async (post, text) => {
-    if (!currentChannel?._id || !post?._id || !text?.trim()) return;
-    if (
-      !channelPostSettings?.allowComments ||
-      !channelPostSettings?.hasDiscussionGroup
-    ) {
-      toastInfo("Comments are disabled for this channel.");
+  const handleOpenDiscussion = async (post) => {
+    if (!currentChannel?._id || !post?._id || !commentsEnabled) {
+      toastInfo("Comments require an enabled discussion group.");
       return;
     }
     try {
-      await dispatch(
-        addCommentToPost({
+      const thread = await dispatch(
+        openPostDiscussion({
           channelId: currentChannel._id,
           postId: post._id,
-          text: text.trim(),
         }),
       ).unwrap();
-      refreshPosts();
+      const discussion = {
+        channelId: currentChannel._id,
+        postId: post._id,
+        messageId: thread.messageId,
+        groupName: thread.groupName,
+      };
+      if (onOpenDiscussion) {
+        onOpenDiscussion({ chatId: thread.chatId, discussion });
+      } else {
+        navigate("/chat", {
+          state: { chatId: thread.chatId, discussion },
+        });
+      }
     } catch (err) {
-      console.error("Comment error:", err);
-      toastError(err?.err || err?.message || "Failed to add comment");
-      throw err;
-    }
-  };
-
-  const handleReplyToComment = async (post, commentId, text) => {
-    if (!currentChannel?._id || !post?._id || !commentId || !text?.trim()) {
-      return;
-    }
-    if (
-      !channelPostSettings?.allowComments ||
-      !channelPostSettings?.hasDiscussionGroup
-    ) {
-      toastInfo("Replies are disabled for this channel.");
-      return;
-    }
-    try {
-      await dispatch(
-        replyToPostComment({
-          channelId: currentChannel._id,
-          postId: post._id,
-          commentId,
-          text: text.trim(),
-        }),
-      ).unwrap();
-      refreshPosts();
-    } catch (err) {
-      console.error("Reply error:", err);
-      toastError(err?.err || err?.message || "Failed to add reply");
-      throw err;
+      toastError(err?.err || err?.message || "Failed to open discussion");
     }
   };
 
@@ -785,7 +806,15 @@ const Channel = ({ onBack }) => {
       showAuthorSignatures: Boolean(
         currentChannel?.settings?.showAuthorSignatures,
       ),
-      allowComments: Boolean(currentChannel?.settings?.allowComments),
+      allowComments: Boolean(
+        currentChannel?.settings?.allowComments &&
+          currentChannel?.settings?.discussionGroupId,
+      ),
+      discussionGroupId: String(
+        currentChannel?.settings?.discussionGroupId?._id ||
+          currentChannel?.settings?.discussionGroupId ||
+          "",
+      ),
       allowSuggestedPosts: Boolean(
         currentChannel?.settings?.allowSuggestedPosts,
       ),
@@ -796,7 +825,15 @@ const Channel = ({ onBack }) => {
         ? currentChannel.settings.allowedReactions.join(",")
         : "👍,❤️,🔥,😂,😍,😮",
     });
-  }, [currentChannel?._id]);
+  }, [
+    currentChannel?._id,
+    currentChannel?.settings?.allowComments,
+    currentChannel?.settings?.discussionGroupId,
+    currentChannel?.settings?.allowSuggestedPosts,
+    currentChannel?.settings?.allowedReactions,
+    currentChannel?.settings?.contentProtection,
+    currentChannel?.settings?.showAuthorSignatures,
+  ]);
 
   useEffect(() => {
     setEditChannelForm({
@@ -809,6 +846,15 @@ const Channel = ({ onBack }) => {
   const handleSaveChannelSettings = async (e) => {
     e.preventDefault();
     if (!currentChannel?._id) return;
+    if (
+      channelSettingsForm.allowComments &&
+      !channelSettingsForm.discussionGroupId
+    ) {
+      setChannelActionError(
+        "Select a discussion group before enabling comments.",
+      );
+      return;
+    }
     const allowedReactions = String(channelSettingsForm.allowedReactions || "")
       .split(",")
       .map((s) => s.trim())
@@ -823,6 +869,8 @@ const Channel = ({ onBack }) => {
               "settings.showAuthorSignatures":
                 channelSettingsForm.showAuthorSignatures,
               "settings.allowComments": channelSettingsForm.allowComments,
+              "settings.discussionGroupId":
+                channelSettingsForm.discussionGroupId || null,
               "settings.allowSuggestedPosts":
                 channelSettingsForm.allowSuggestedPosts,
               "settings.contentProtection":
@@ -1063,15 +1111,11 @@ const Channel = ({ onBack }) => {
                     onShare={handleSharePost}
                     onReact={handleReactPost}
                     onView={handleAddView}
-                    onAddComment={handleAddComment}
-                    onReply={handleReplyToComment}
+                    onOpenDiscussion={handleOpenDiscussion}
                     allowedReactions={
                       channelPostSettings?.allowedReactions || []
                     }
-                    commentsEnabled={Boolean(
-                      channelPostSettings?.allowComments &&
-                      channelPostSettings?.hasDiscussionGroup,
-                    )}
+                    commentsEnabled={commentsEnabled}
                     contentProtection={Boolean(
                       channelPostSettings?.contentProtection,
                     )}
@@ -1099,13 +1143,9 @@ const Channel = ({ onBack }) => {
                   onShare={handleSharePost}
                   onReact={handleReactPost}
                   onView={handleAddView}
-                  onAddComment={handleAddComment}
-                  onReply={handleReplyToComment}
+                  onOpenDiscussion={handleOpenDiscussion}
                   allowedReactions={channelPostSettings?.allowedReactions || []}
-                  commentsEnabled={Boolean(
-                    channelPostSettings?.allowComments &&
-                    channelPostSettings?.hasDiscussionGroup,
-                  )}
+                  commentsEnabled={commentsEnabled}
                   contentProtection={Boolean(
                     channelPostSettings?.contentProtection,
                   )}
@@ -1356,11 +1396,82 @@ const Channel = ({ onBack }) => {
                           }
                         />
                       </label>
+                      <div className="rounded-md border border-[#6fa63a]/20 bg-white px-2 py-2">
+                        <label
+                          htmlFor="channel-discussion-group"
+                          className="text-[11px] font-semibold text-[#2f5b2f]"
+                        >
+                          Discussion group
+                        </label>
+                        <select
+                          id="channel-discussion-group"
+                          value={channelSettingsForm.discussionGroupId}
+                          onChange={(event) =>
+                            setChannelSettingsForm((prev) => ({
+                              ...prev,
+                              discussionGroupId: event.target.value,
+                              allowComments: event.target.value
+                                ? prev.allowComments
+                                : false,
+                            }))
+                          }
+                          className="mt-1 w-full rounded-md border border-[#6fa63a]/30 bg-white px-2 py-2 text-xs text-[#2f5b2f] outline-none focus:border-[#4a7f4a]"
+                        >
+                          <option value="">No discussion group</option>
+                          {linkedDiscussionGroupId &&
+                            !eligibleDiscussionGroups.some(
+                              (group) =>
+                                String(group._id) ===
+                                linkedDiscussionGroupId,
+                            ) && (
+                              <option value={linkedDiscussionGroupId}>
+                                Current linked group
+                              </option>
+                            )}
+                          {eligibleDiscussionGroups.map((group) => (
+                            <option key={group._id} value={group._id}>
+                              {group.basicInfo?.groupName || "Unnamed group"}
+                            </option>
+                          ))}
+                        </select>
+                        {groupsStatus === "loading" && (
+                          <p className="mt-1 text-[10px] text-[var(--text-muted)]">
+                            Loading groups…
+                          </p>
+                        )}
+                        {groupsStatus === "failed" && (
+                          <p role="alert" className="mt-1 text-[10px] text-red-600">
+                            {groupsError || "Could not load discussion groups."}
+                          </p>
+                        )}
+                        {eligibleDiscussionGroups.length === 0 && (
+                          <div className="mt-2 flex items-center justify-between gap-2">
+                            <p className="text-[10px] text-[var(--text-muted)]">
+                              You need to own or administer a group to link it.
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                navigate("/home", {
+                                  state: { openCreationModal: "group" },
+                                })
+                              }
+                              className="shrink-0 text-[10px] font-semibold text-[#4a7f4a] underline"
+                            >
+                              Create group
+                            </button>
+                          </div>
+                        )}
+                        <p className="mt-1 text-[10px] text-[var(--text-muted)]">
+                          Channel comments and replies will also appear as a discussion thread in this group.
+                        </p>
+                      </div>
                       <label className="flex items-center justify-between rounded-md border border-[#6fa63a]/20 bg-white px-2 py-1 text-[11px] text-[#2f5b2f]">
                         Enable comments
                         <input
                           type="checkbox"
                           checked={channelSettingsForm.allowComments}
+                          disabled={!channelSettingsForm.discussionGroupId}
                           onChange={(e) =>
                             setChannelSettingsForm((prev) => ({
                               ...prev,
@@ -1537,22 +1648,13 @@ const Channel = ({ onBack }) => {
       )}
 
       {forwardModalOpen && (
-        <div className="fixed inset-0 z-[100] bg-black/35 backdrop-blur-[1px] flex items-center justify-center p-4">
-          <div className="w-full max-w-lg rounded-2xl border border-[#6fa63a]/30 bg-white p-4 shadow-2xl">
-            <div className="flex items-center justify-between gap-3">
-              <h3 className="text-base font-semibold text-[rgba(23,3,3,0.87)]">
-                Forward Post To Channel
-              </h3>
-              <button
-                type="button"
-                onClick={closeForwardModal}
-                className="rounded-md border border-[#6fa63a]/30 px-2 py-1 text-xs hover:bg-[#f3f9ee]"
-                disabled={forwardSubmitting}
-              >
-                Close
-              </button>
-            </div>
-
+        <AppModal
+          title="Forward post to channel"
+          description="Choose one of your channels to forward this post to."
+          onClose={closeForwardModal}
+          size="md"
+        >
+          <div className="flex min-h-[min(60dvh,24rem)] flex-col sm:min-h-[22rem]">
             <input
               type="text"
               value={forwardSearch}
@@ -1562,7 +1664,7 @@ const Channel = ({ onBack }) => {
               disabled={forwardSubmitting}
             />
 
-            <div className="mt-3 max-h-72 overflow-y-auto space-y-2 pr-1">
+            <div className="mt-3 min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain pr-1 sm:max-h-72">
               {myChannelsStatus === "loading" && (
                 <LoadingStream
                   label="Loading channels"
@@ -1632,7 +1734,7 @@ const Channel = ({ onBack }) => {
               <p className="mt-3 text-xs text-red-600">{forwardError}</p>
             )}
 
-            <div className="mt-4 flex items-center justify-end gap-2">
+            <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-[#6fa63a]/15 pt-3">
               <button
                 type="button"
                 onClick={closeForwardModal}
@@ -1651,7 +1753,7 @@ const Channel = ({ onBack }) => {
               </button>
             </div>
           </div>
-        </div>
+        </AppModal>
       )}
     </div>
   );

@@ -4,12 +4,14 @@ import {
   addCommentToPost,
   replyToPostComment,
   forwardPost,
+  openPostDiscussion,
 } from "./postThunk";
 import {
   reactToPostApi,
   addCommentApi,
   replyToCommentApi,
   forwardPostApi,
+  openPostDiscussionApi,
 } from "../../api/postApi";
 
 vi.mock("../../api/postApi", () => ({
@@ -17,6 +19,7 @@ vi.mock("../../api/postApi", () => ({
   addCommentApi: vi.fn(),
   replyToCommentApi: vi.fn(),
   forwardPostApi: vi.fn(),
+  openPostDiscussionApi: vi.fn(),
 }));
 
 const getState = () => ({ auth: { accessToken: "token-1" } });
@@ -83,6 +86,21 @@ describe("postThunk", () => {
       "token-1",
     );
     expect(action.type).toBe("post/replyToPostComment/fulfilled");
+  });
+
+  it("openPostDiscussion requests the linked post thread", async () => {
+    openPostDiscussionApi.mockResolvedValue({ chatId: "chat-1" });
+    const action = await openPostDiscussion({
+      channelId: "channel-1",
+      postId: "post-1",
+    })(vi.fn(), getState, undefined);
+
+    expect(openPostDiscussionApi).toHaveBeenCalledWith(
+      "channel-1",
+      "post-1",
+      "token-1",
+    );
+    expect(action.type).toBe("post/openPostDiscussion/fulfilled");
   });
 
   it("forwardPost sends destination payload", async () => {

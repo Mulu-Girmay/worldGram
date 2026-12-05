@@ -13,6 +13,7 @@ const {
   unpinPost,
   addCommentToPost,
   replyToComment,
+  openPostDiscussion,
 } = require("../Controllers/channelPostController");
 const postRouter = express.Router();
 const auth = require("../Middleware/authMiddleware");
@@ -34,6 +35,11 @@ postRouter.post(
   "/channels/:channelId/posts/:postId/comment/:commentId/reply",
   auth,
   replyToComment,
+);
+postRouter.post(
+  "/channels/:channelId/posts/:postId/discussion",
+  auth,
+  openPostDiscussion,
 );
 postRouter.post("/reactToPost/:channelId/:postId", auth, reactToPost);
 postRouter.post("/updateView/:channelId/:postId", auth, addViewToPost);

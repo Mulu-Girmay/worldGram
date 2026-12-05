@@ -1,6 +1,7 @@
 import { createSlice } from "@reduxjs/toolkit";
 import {
   listChannel,
+  searchChannels,
   myChannel,
   findChannel,
   subscribeChannel,
@@ -20,6 +21,11 @@ import {
 } from "./channelThunk";
 const initialState = {
   channel: [],
+  channelSearch: [],
+  channelSearchStatus: "idle",
+  channelSearchError: null,
+  channelSearchQuery: "",
+  channelSearchRequestId: null,
   status: "idle",
   accessToken: null,
   error: null,
@@ -44,6 +50,7 @@ const initialState = {
   currentChannelFetchedAt: 0,
   lastMessage: null,
   unreadCountByChannel: {},
+  unreadRequestByChannel: {},
   unreadStatus: "idle",
   muteStatus: "idle",
   unmuteStatus: "idle",
@@ -67,6 +74,13 @@ const channelSlice = createSlice({
     setCurrentChannel(state, action) {
       state.currentChannel = action.payload;
     },
+    clearChannelSearch(state) {
+      state.channelSearch = [];
+      state.channelSearchStatus = "idle";
+      state.channelSearchError = null;
+      state.channelSearchQuery = "";
+      state.channelSearchRequestId = null;
+    },
   },
   extraReducers: (builder) => {
     builder
@@ -77,7 +91,7 @@ const channelSlice = createSlice({
       .addCase(listChannel.fulfilled, (state, action) => {
         state.channelStatus = "succeeded";
 
-        const payloadData = action.payload?.data;
+        const payloadData = action.payload?.data ?? action.payload;
 
         const items =
           payloadData?.items || (Array.isArray(payloadData) ? payloadData : []);
@@ -100,6 +114,33 @@ const channelSlice = createSlice({
           action.error?.message ||
           "fetching failed";
         state.initialized = true;
+      })
+
+      .addCase(searchChannels.pending, (state, action) => {
+        state.channelSearchStatus = "loading";
+        state.channelSearchError = null;
+        state.channelSearchQuery = String(action.meta.arg?.q || "").trim();
+        state.channelSearchRequestId = action.meta.requestId;
+      })
+      .addCase(searchChannels.fulfilled, (state, action) => {
+        if (state.channelSearchRequestId !== action.meta.requestId) return;
+        state.channelSearchStatus = "succeeded";
+        const payloadData = action.payload?.data ?? action.payload;
+        state.channelSearch =
+          payloadData?.items ||
+          (Array.isArray(payloadData) ? payloadData : []);
+        state.channelSearchRequestId = null;
+      })
+      .addCase(searchChannels.rejected, (state, action) => {
+        if (state.channelSearchRequestId !== action.meta.requestId) return;
+        state.channelSearchStatus = "failed";
+        state.channelSearchError =
+          action.payload?.err ||
+          action.payload?.error ||
+          action.payload?.message ||
+          action.error?.message ||
+          "Searching channels failed.";
+        state.channelSearchRequestId = null;
       })
 
       // myChannel (user-owned/admin channels)
@@ -428,24 +469,38 @@ const channelSlice = createSlice({
           "suggest post failed";
       })
 
-      .addCase(getChannelUnreadCount.pending, (state) => {
+      .addCase(getChannelUnreadCount.pending, (state, action) => {
         state.unreadStatus = "loading";
+        state.unreadRequestByChannel[action.meta.arg] = action.meta.requestId;
       })
       .addCase(getChannelUnreadCount.fulfilled, (state, action) => {
-        state.unreadStatus = "succeeded";
         const id = action.payload?.id;
+        if (state.unreadRequestByChannel[id] !== action.meta.requestId) return;
+        state.unreadStatus = "succeeded";
         if (id) {
           state.unreadCountByChannel[id] = Number(
             action.payload?.unreadCount || 0,
           );
         }
+        delete state.unreadRequestByChannel[id];
       })
-      .addCase(getChannelUnreadCount.rejected, (state) => {
+      .addCase(getChannelUnreadCount.rejected, (state, action) => {
+        if (
+          state.unreadRequestByChannel[action.meta.arg] !== action.meta.requestId
+        ) {
+          return;
+        }
         state.unreadStatus = "failed";
+        delete state.unreadRequestByChannel[action.meta.arg];
       });
   },
 });
 
-export const { clearAuthError, setAccessToken, setCurrentChannel } =
+export const {
+  clearAuthError,
+  setAccessToken,
+  setCurrentChannel,
+  clearChannelSearch,
+} =
   channelSlice.actions;
 export default channelSlice.reducer;

@@ -1,6 +1,7 @@
 const Chat = require("../Models/Chat");
 const mongoose = require("mongoose");
 const Message = require("../Models/Message");
+const Channel = require("../Models/Channel");
 const ChannelPost = require("../Models/ChannelPost");
 const { reactToEntity } = require("../utils/reaction");
 const { addViewToEntity } = require("../utils/view");
@@ -103,6 +104,77 @@ const ensureChatParticipant = async (chatId, userId) => {
     .map((id) => id.toString())
     .includes(String(userId || ""));
   return { chat, isParticipant };
+};
+
+const getDiscussionThreadAccess = async (chat, userId, query) => {
+  const channelId = query?.discussionChannelId;
+  const postId = query?.discussionPostId;
+  const chatGroupId = chat?.groupId?._id || chat?.groupId;
+  if (!channelId && !postId) return { requested: false, authorized: false };
+  if (
+    !channelId ||
+    !postId ||
+    !mongoose.Types.ObjectId.isValid(channelId) ||
+    !mongoose.Types.ObjectId.isValid(postId) ||
+    chat?.type !== "group" ||
+    !chatGroupId
+  ) {
+    return { requested: true, authorized: false };
+  }
+
+  const channel = await Channel.findById(channelId).select(
+    "settings.isPublic settings.allowComments settings.discussionGroupId audience.subscribers ownership.ownerId ownership.admins",
+  );
+  const isChannelViewer =
+    channel?.settings?.isPublic ||
+    ids(channel?.audience?.subscribers || []).includes(String(userId)) ||
+    String(channel?.ownership?.ownerId || "") === String(userId) ||
+    ids(channel?.ownership?.admins || []).includes(String(userId));
+  if (
+    !channel ||
+    !isChannelViewer ||
+    !channel.settings?.allowComments ||
+    String(channel.settings?.discussionGroupId || "") !== String(chatGroupId)
+  ) {
+    return { requested: true, authorized: false };
+  }
+
+  const post = await ChannelPost.findOne({ _id: postId, channelId }).select(
+    "discussionGroupId discussionMessageId comments",
+  );
+  if (
+    !post?.discussionMessageId ||
+    String(post.discussionGroupId || "") !== String(chatGroupId)
+  ) {
+    return { requested: true, authorized: false };
+  }
+
+  const messageCommentIds = new Map();
+  const messageIds = [post.discussionMessageId];
+  for (const comment of post.comments || []) {
+    if (comment.discussionMessageId) {
+      messageIds.push(comment.discussionMessageId);
+      messageCommentIds.set(
+        String(comment.discussionMessageId),
+        String(comment._id),
+      );
+    }
+    for (const reply of comment.replies || []) {
+      if (!reply.discussionMessageId) continue;
+      messageIds.push(reply.discussionMessageId);
+      messageCommentIds.set(
+        String(reply.discussionMessageId),
+        String(comment._id),
+      );
+    }
+  }
+
+  return {
+    requested: true,
+    authorized: true,
+    messageIds,
+    messageCommentIds,
+  };
 };
 
 // Create private or group chat
@@ -345,8 +417,50 @@ exports.getMessages = async (req, res) => {
     const isParticipant = chat.participants
       .map((id) => id.toString())
       .includes(req.userId);
-    if (!isParticipant) {
+    const discussionAccess = await getDiscussionThreadAccess(
+      chat,
+      req.userId,
+      req.query,
+    );
+    if (
+      discussionAccess.requested &&
+      !discussionAccess.authorized
+    ) {
       return res.status(403).json({ err: "Not allowed to view messages." });
+    }
+    if (!isParticipant && !discussionAccess.authorized) {
+      return res.status(403).json({ err: "Not allowed to view messages." });
+    }
+
+    if (discussionAccess.authorized) {
+      const messages = await Message.find({
+        _id: mongoose.trusted({ $in: discussionAccess.messageIds }),
+        "identity.chatId": chatId,
+        "state.isDeleted": false,
+      })
+        .sort({ createdAt: 1 })
+        .populate({
+          path: "identity.senderId",
+          select:
+            "identity.firstName identity.lastName identity.username identity.profileUrl identity.personalChannelUsername identity.Bio identity.emojiStatus AccountStatus.isPremium",
+        });
+      return res.json(
+        messages.map((message) => {
+          const item = message.toObject?.() || message;
+          const senderId =
+            item?.identity?.senderId?._id || item?.identity?.senderId;
+          return {
+            ...item,
+            state: {
+              ...(item.state || {}),
+              readBy: senderId ? [senderId] : [],
+            },
+            discussionCommentId:
+              discussionAccess.messageCommentIds.get(String(message._id)) ||
+              null,
+          };
+        }),
+      );
     }
 
     const query = {
@@ -460,6 +574,9 @@ exports.forwardMessage = async (req, res) => {
     if (!targ || !targ.type || !targ.id) {
       return res.status(400).json({ err: "Destination required!" });
     }
+    if (!mongoose.Types.ObjectId.isValid(targ.id)) {
+      return res.status(400).json({ err: "Invalid destination id." });
+    }
 
     let targetModel;
     if (targ.type === "channel") {
@@ -468,6 +585,54 @@ exports.forwardMessage = async (req, res) => {
       targetModel = Message;
     } else {
       return res.status(400).json({ err: "Invalid destination type" });
+    }
+
+    if (targetModel === Message) {
+      const destinationChat = await Chat.findById(targ.id).select(
+        "participants type",
+      );
+      if (!destinationChat) {
+        return res.status(404).json({ err: "Destination chat not found." });
+      }
+      if (
+        !destinationChat.participants
+          .map((id) => id.toString())
+          .includes(req.userId)
+      ) {
+        return res.status(403).json({ err: "Not allowed to forward to this chat." });
+      }
+      const expectedType = targ.type === "group" ? "group" : "private";
+      if (destinationChat.type !== expectedType) {
+        return res.status(400).json({ err: "Invalid destination chat type." });
+      }
+    } else {
+      const destinationChannel = await Channel.findById(targ.id).select(
+        "ownership",
+      );
+      if (!destinationChannel) {
+        return res.status(404).json({ err: "Destination channel not found." });
+      }
+      const isOwner =
+        destinationChannel.ownership?.ownerId?.toString() === req.userId;
+      const isAdmin = (destinationChannel.ownership?.admins || [])
+        .map((id) => id.toString())
+        .includes(req.userId);
+      if (!isOwner && !isAdmin) {
+        return res
+          .status(403)
+          .json({ err: "Only channel admins can forward messages to a channel." });
+      }
+      if (isAdmin && !isOwner) {
+        const permissions =
+          destinationChannel.ownership?.adminPermissions?.find(
+            (entry) => entry.userId?.toString() === req.userId,
+          )?.permissions;
+        if (permissions && permissions.canPostMessages === false) {
+          return res
+            .status(403)
+            .json({ err: "You cannot post messages to this channel." });
+        }
+      }
     }
 
     const forwardedMessage = await Message.findOne({
@@ -532,6 +697,19 @@ exports.forwardMessage = async (req, res) => {
       original,
       snapshot,
     });
+    if (result.status === 201 && targetModel === Message) {
+      await Chat.findByIdAndUpdate(targ.id, {
+        lastMessageId: result.body._id,
+      });
+      const io = req.app.get("io");
+      const hydratedMessage = await Message.findById(result.body._id).populate({
+        path: "identity.senderId",
+        select:
+          "identity.firstName identity.lastName identity.username identity.profileUrl identity.phoneNumber identity.personalChannelUsername identity.Bio identity.emojiStatus privacySettings.privacyPhoneNumber privacySettings.privacyLastSeen AccountStatus.onlineStatus AccountStatus.lastSeenAt AccountStatus.isPremium",
+      });
+      io.to(targ.id).emit("new-message", hydratedMessage);
+      return res.status(result.status).json(hydratedMessage);
+    }
     return res.status(result.status).json(result.body);
   } catch (err) {
     console.error(err);
@@ -600,17 +778,38 @@ exports.getChatById = async (req, res) => {
         model: "User",
         select:
           "identity.firstName identity.lastName identity.username identity.profileUrl identity.phoneNumber identity.personalChannelUsername identity.Bio identity.emojiStatus privacySettings.privacyPhoneNumber privacySettings.privacyLastSeen AccountStatus.onlineStatus AccountStatus.lastSeenAt AccountStatus.isPremium",
+      })
+      .populate({
+        path: "groupId",
+        select: "basicInfo.groupName basicInfo.groupPhoto",
       });
     if (!chat) return res.status(404).json({ err: "Chat not found." });
 
     const isParticipant = chat.participants
       .map((p) => (p?._id ? p._id.toString() : p.toString()))
       .includes(req.userId);
-    if (!isParticipant) {
+    const discussionAccess = await getDiscussionThreadAccess(
+      chat,
+      req.userId,
+      req.query,
+    );
+    if (
+      (discussionAccess.requested && !discussionAccess.authorized) ||
+      (!isParticipant && !discussionAccess.authorized)
+    ) {
       return res.status(403).json({ err: "Not allowed to view this chat." });
     }
 
-    res.json(withViewerState(chat, req.userId));
+    const responseChat = withViewerState(chat, req.userId);
+    if (!isParticipant) {
+      responseChat.participants = [];
+      responseChat.lastMessageId = null;
+      responseChat.viewerSettings = [];
+      responseChat.isPinned = false;
+      responseChat.isMuted = false;
+      responseChat.viewerState = { isPinned: false, isMuted: false };
+    }
+    res.json(responseChat);
   } catch (err) {
     res.status(500).json({ err: "Failed to get chat." });
   }
@@ -881,7 +1080,7 @@ exports.markChatRead = async (req, res) => {
       {
         "identity.chatId": chatId,
         "state.isDeleted": false,
-        "state.readBy": { $ne: req.userId },
+        "state.readBy": mongoose.trusted({ $ne: req.userId }),
       },
       { $addToSet: { "state.readBy": req.userId } },
     );
@@ -913,8 +1112,8 @@ exports.getUnreadCount = async (req, res) => {
     const count = await Message.countDocuments({
       "identity.chatId": chatId,
       "state.isDeleted": false,
-      "state.readBy": { $ne: req.userId },
-      "identity.senderId": { $ne: req.userId },
+      "state.readBy": mongoose.trusted({ $ne: req.userId }),
+      "identity.senderId": mongoose.trusted({ $ne: req.userId }),
     });
 
     res.json({ count });

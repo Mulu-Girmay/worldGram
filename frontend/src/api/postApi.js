@@ -80,6 +80,17 @@ export const replyToCommentApi = async (
   return data;
 };
 
+export const openPostDiscussionApi = async (channelId, postId, token) => {
+  const { data } = await api.post(
+    `/channels/${channelId}/posts/${postId}/discussion`,
+    null,
+    {
+      headers: authHeaders(token),
+    },
+  );
+  return data;
+};
+
 export const getChannelPostsApi = async (channelId, params = {}, token) => {
   const { data } = await api.get(`/channels/${channelId}/posts`, {
     headers: authHeaders(token),

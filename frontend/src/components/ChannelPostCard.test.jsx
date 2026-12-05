@@ -52,7 +52,7 @@ describe("ChannelPostCard", () => {
         _id: "comment-1",
         text: "existing comment",
         authorId: "user-2",
-        replies: [],
+        replies: [{ _id: "reply-1", text: "existing reply" }],
       },
     ],
   };
@@ -77,46 +77,26 @@ describe("ChannelPostCard", () => {
     });
   });
 
-  it("submits a comment through callback", async () => {
+  it("opens the discussion and counts top-level comments, not replies", async () => {
     const user = userEvent.setup();
-    const onAddComment = vi.fn().mockResolvedValue({});
+    const onOpenDiscussion = vi.fn();
 
     renderWithToast(
       <ChannelPostCard
         post={basePost}
         channel={{}}
-        onAddComment={onAddComment}
+        onOpenDiscussion={onOpenDiscussion}
       />,
     );
 
-    await user.type(screen.getByPlaceholderText("Write a comment"), "new comment");
-    await user.click(screen.getByRole("button", { name: "Post" }));
-
-    await waitFor(() => {
-      expect(onAddComment).toHaveBeenCalledWith(
-        expect.objectContaining({ _id: "post-1" }),
-        "new comment",
-      );
+    const discussionButton = screen.getByRole("button", {
+      name: "Open discussion, 1 comment",
     });
-  });
+    await user.click(discussionButton);
 
-  it("submits a reply through callback when comments are open", async () => {
-    const user = userEvent.setup();
-    const onReply = vi.fn().mockResolvedValue({});
-
-    renderWithToast(<ChannelPostCard post={basePost} channel={{}} onReply={onReply} />);
-
-    await user.click(screen.getByText(/read comments/i));
-    await user.click(screen.getByRole("button", { name: "Reply" }));
-    await user.type(screen.getByPlaceholderText("Write reply"), "reply text");
-    await user.click(screen.getByRole("button", { name: "Send" }));
-
-    await waitFor(() => {
-      expect(onReply).toHaveBeenCalledWith(
-        expect.objectContaining({ _id: "post-1" }),
-        "comment-1",
-        "reply text",
-      );
-    });
+    expect(onOpenDiscussion).toHaveBeenCalledWith(
+      expect.objectContaining({ _id: "post-1" }),
+    );
+    expect(screen.queryByText("existing comment")).not.toBeInTheDocument();
   });
 });

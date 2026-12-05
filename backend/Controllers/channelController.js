@@ -2,6 +2,8 @@ const Channel = require("../Models/Channel");
 const User = require("../Models/User");
 const ChannelPost = require("../Models/ChannelPost");
 const ChannelAction = require("../Models/ChannelAction");
+const Group = require("../Models/Group");
+const Chat = require("../Models/Chat");
 const mongoose = require("mongoose");
 const crypto = require("crypto");
 
@@ -186,6 +188,58 @@ exports.updateChannel = async (req, res) => {
     const safeUpdatedData = pickAllowedChannelUpdatedData(updatedData || {});
     if (Object.keys(safeUpdatedData).length === 0) {
       return res.status(400).json({ err: "No valid channel fields provided" });
+    }
+
+    if (Object.hasOwn(safeUpdatedData, "settings.discussionGroupId")) {
+      const requestedGroupId = safeUpdatedData["settings.discussionGroupId"];
+      if (!requestedGroupId) {
+        safeUpdatedData["settings.discussionGroupId"] = null;
+        safeUpdatedData["settings.allowComments"] = false;
+      } else {
+        if (!mongoose.Types.ObjectId.isValid(requestedGroupId)) {
+          return res.status(400).json({ err: "Invalid discussion group id" });
+        }
+        const group = await Group.findById(requestedGroupId).select(
+          "members.ownerId members.admins members.members",
+        );
+        if (!group) {
+          return res.status(404).json({ err: "Discussion group not found" });
+        }
+        const isGroupAdmin =
+          group.members?.ownerId?.toString() === userId ||
+          asStringIds(group.members?.admins || []).includes(String(userId));
+        const isCurrentDiscussionGroup =
+          String(channel.settings?.discussionGroupId || "") ===
+          String(group._id);
+        if (!isGroupAdmin && !isCurrentDiscussionGroup) {
+          return res.status(403).json({
+            err: "You must be a discussion group admin to link it",
+          });
+        }
+        let discussionChat = await Chat.findOne({
+          type: "group",
+          groupId: group._id,
+        }).select("_id");
+        if (!discussionChat) {
+          discussionChat = await Chat.create({
+            type: "group",
+            groupId: group._id,
+            participants: group.members?.members || [],
+          });
+        }
+      }
+    }
+
+    const nextDiscussionGroupId =
+      safeUpdatedData["settings.discussionGroupId"] ??
+      channel.settings?.discussionGroupId;
+    const nextCommentsEnabled =
+      safeUpdatedData["settings.allowComments"] ??
+      channel.settings?.allowComments;
+    if (nextCommentsEnabled && !nextDiscussionGroupId) {
+      return res.status(400).json({
+        err: "Link a discussion group before enabling channel comments",
+      });
     }
 
     const updatedChannel = await Channel.findByIdAndUpdate(
@@ -522,10 +576,13 @@ exports.listChannels = async (req, res) => {
           ],
         };
     if (search.length >= 2) {
-      query["basicInfo.name"] = { $regex: escapeRegex(search), $options: "i" };
+      query["basicInfo.name"] = mongoose.trusted({
+        $regex: escapeRegex(search),
+        $options: "i",
+      });
     }
     if (cursor && mongoose.Types.ObjectId.isValid(cursor)) {
-      query._id = { $lt: cursor };
+      query._id = mongoose.trusted({ $lt: cursor });
     }
 
     const channels = await Channel.find(query)
@@ -895,8 +952,8 @@ exports.getChannelUnreadCount = async (req, res) => {
 
     const unreadCount = await ChannelPost.countDocuments({
       channelId: req.params.id,
-      viewedBy: { $ne: req.userId },
-      authorId: { $ne: req.userId },
+      viewedBy: mongoose.trusted({ $ne: req.userId }),
+      authorId: mongoose.trusted({ $ne: req.userId }),
     });
 
     res.json({ unreadCount });
