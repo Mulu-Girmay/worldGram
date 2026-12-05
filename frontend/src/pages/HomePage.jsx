@@ -311,7 +311,7 @@ const HomePage = () => {
       shouldRefresh(lastListFetchRef.current.stories, LIST_REFRESH_MS)
     ) {
       lastListFetchRef.current.stories = Date.now();
-      dispatch(listStories({ limit: 20 }));
+      dispatch(listStories({ limit: 20, force: true }));
     }
   }, [dispatch, storiesStatus, isAuthenticated]);
 

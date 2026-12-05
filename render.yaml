@@ -1,6 +1,9 @@
 # Render service configuration (backend)
 # Deploy the backend from this monorepo to Render as a single web service.
-# You should set the required environment variables (MONGO_URI, JWT_ACCESS_SECRET, JWT_REFRESH_SECRET, CORS_ORIGIN, PORT) in the Render dashboard.
+# Free Render services have ephemeral filesystems, so configure CLOUDINARY_URL
+# for durable uploads (story, profile, chat, and channel media).
+# Set CLOUDINARY_URL, MONGO_URI, JWT_ACCESS_SECRET, JWT_REFRESH_SECRET, CORS_ORIGIN,
+# and PORT in the Render dashboard.
 
 services:
   - type: web
@@ -10,7 +13,8 @@ services:
     plan: free
     buildCommand: cd backend && npm install
     startCommand: cd backend && npm start
-    disk: 512
     envVars:
       - key: NODE_ENV
         value: production
+      - key: CLOUDINARY_URL
+        sync: false

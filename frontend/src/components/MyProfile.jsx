@@ -34,6 +34,7 @@ import {
 import {
   addStory,
   listHighlights,
+  listStories,
   listUserStories,
 } from "../Redux/storyRedux/storyThunk";
 import { logoutUser, updateProfile } from "../Redux/userRedux/authThunk";
@@ -383,6 +384,7 @@ const MyProfile = ({ modal = false, onClose, onOpenSettings }) => {
         dispatch(listUserStories({ userId, params: { limit: 20 } }));
         dispatch(listHighlights(userId));
       }
+      dispatch(listStories({ limit: 20, force: true }));
     } else {
       const raw =
         result.payload?.message ||
@@ -807,13 +809,16 @@ const MyProfile = ({ modal = false, onClose, onOpenSettings }) => {
           />
         )}
         <div className="grid gap-2 sm:grid-cols-2">
-          {mediaItemsBase.map(({ label, key }) => (
+          {mediaItemsBase.map(({ icon, label, key }) => (
             <div
               key={label}
               className="flex items-center justify-between rounded-xl border border-[#6fa63a]/20 bg-white/80 px-3 py-2"
             >
               <div className="flex items-center gap-2">
-                <Icon size={14} className="text-[#4a7f4a]" />
+                {React.createElement(icon, {
+                  size: 14,
+                  className: "text-[#4a7f4a]",
+                })}
                 <p className="text-sm text-[rgba(23,3,3,0.85)]">{label}</p>
               </div>
               <span className="rounded-full bg-[#6fa63a]/15 px-2 py-0.5 text-xs font-semibold text-[#2f5b2f]">

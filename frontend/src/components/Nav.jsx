@@ -81,7 +81,7 @@ const Nav = ({ onMenuClick, onCreateGroup, onCreateChannel, onOpenContacts, onSe
       e.target.value = "";
       return;
     }
-    await dispatch(listStories({ limit: 20 }));
+    await dispatch(listStories({ limit: 20, force: true }));
     e.target.value = "";
   };
 
