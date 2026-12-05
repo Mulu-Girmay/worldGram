@@ -2,7 +2,7 @@ import React from "react";
 import { UploadIcon } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
-import { createGroup } from "../../Redux/groupRedux/groupThunk";
+import { createGroup, listGroups } from "../../Redux/groupRedux/groupThunk";
 import {
   selectCreateGroupStatus,
   selectGroupError,
@@ -66,14 +66,14 @@ const NewGroupForm = ({ onClose }) => {
 
     const groupId = groupResult.payload?.groupId;
     if (!groupId) {
+      await dispatch(listGroups({ limit: 20, force: true }));
       closeForm();
       return;
     }
 
     const chatResult = await dispatch(createGroupChat({ groupId, payload: {} }));
     if (createGroupChat.fulfilled.match(chatResult)) {
-      const chatId = chatResult.payload?.chatId || null;
-      const listResult = await dispatch(listChats({ limit: 50 }));
+      const listResult = await dispatch(listChats({ limit: 50, force: true }));
       if (listChats.fulfilled.match(listResult)) {
         const matched = (listResult.payload?.items || []).find(
           (chat) =>
@@ -82,10 +82,8 @@ const NewGroupForm = ({ onClose }) => {
         );
         if (matched) dispatch(setCurrentChat(matched));
       }
-      navigate("/chat", { state: { chatId } });
-      return;
     }
-
+    await dispatch(listGroups({ limit: 20, force: true }));
     closeForm();
   };
 

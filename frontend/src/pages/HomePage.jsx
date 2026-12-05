@@ -41,6 +41,7 @@ const Channel = React.lazy(() => import("../components/Channel"));
 const SideBar = React.lazy(() => import("../components/SideBar"));
 const NewGroupForm = React.lazy(() => import("../components/group/NewGroupForm"));
 const NewChannelForm = React.lazy(() => import("../components/Channel/NewChannelForm"));
+const Contacts = React.lazy(() => import("./Contacts"));
 
 const LIST_REFRESH_MS = 2 * 60 * 1000;
 const UNREAD_REFRESH_MS = 30 * 1000;
@@ -361,6 +362,7 @@ const HomePage = () => {
             onMenuClick={() => setIsMenuOpen(true)}
             onCreateGroup={() => openCreationModal("group")}
             onCreateChannel={() => openCreationModal("channel")}
+            onOpenContacts={() => openCreationModal("contacts")}
             onSearchChange={setSearchValue}
           />
 
@@ -437,7 +439,7 @@ const HomePage = () => {
                     <p>{normalizedSearch ? "No matching conversations." : "No conversations yet."}</p>
                     <button
                       type="button"
-                      onClick={() => navigate("/contacts")}
+                      onClick={() => openCreationModal("contacts")}
                       className="mt-3 rounded-full border border-[#6fa63a]/30 bg-white px-4 py-2 text-sm font-semibold text-[#2f5b2f] hover:bg-[#f3f8ee]"
                     >
                       Find contacts
@@ -604,6 +606,7 @@ const HomePage = () => {
             <SideBar
               overlay
               onClose={() => setIsMenuOpen(false)}
+              onOpenContacts={() => openCreationModal("contacts")}
               onCreateGroup={() => openCreationModal("group")}
               onCreateChannel={() => openCreationModal("channel")}
             />
@@ -615,6 +618,9 @@ const HomePage = () => {
       )}
       {creationModal === "channel" && (
         <NewChannelForm onClose={() => setCreationModal(null)} />
+      )}
+      {creationModal === "contacts" && (
+        <Contacts modal onClose={() => setCreationModal(null)} />
       )}
     </div>
   );

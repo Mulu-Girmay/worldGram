@@ -22,8 +22,9 @@ export const listRegisteredUsers = createAsyncThunk(
   },
   {
     condition: (params = {}, { getState }) => {
-      if (params?.cursor || params?.force) return true;
       const { usersStatus, usersFetchedAt } = getState().contact || {};
+      if (usersStatus === "loading") return false;
+      if (params?.cursor || params?.force) return true;
       return shouldFetchWithCache({
         status: usersStatus,
         fetchedAt: usersFetchedAt,

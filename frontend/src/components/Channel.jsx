@@ -892,7 +892,7 @@ const Channel = () => {
         avatarUrl={channelAvatar}
         backPath="/home"
       />
-      <section className="relative overflow-hidden rounded-3xl border border-[#6fa63a]/30 bg-[linear-gradient(135deg,#f8fdf3_0%,#eef8e8_60%,#e5f2dc_100%)] p-4 shadow-[0_16px_35px_rgba(74,127,74,0.12)]">
+      <section className="relative mx-auto w-full max-w-4xl overflow-hidden rounded-3xl border border-[#6fa63a]/25 bg-[linear-gradient(145deg,#f7fcf2_0%,#edf7e7_58%,#e5f1dc_100%)] p-3 shadow-[0_16px_35px_rgba(74,127,74,0.1)] sm:p-5">
         <div className="pointer-events-none absolute -right-10 -top-8 h-28 w-28 rounded-full bg-[#6fa63a]/15 blur-2xl" />
         <div className="pointer-events-none absolute -bottom-10 -left-8 h-32 w-32 rounded-full bg-[#4a7f4a]/10 blur-2xl" />
 
@@ -953,7 +953,7 @@ const Channel = () => {
           </p>
         </button>
 
-        <div className="relative max-h-[520px] space-y-3 overflow-y-auto pr-1">
+        <div className="relative max-h-[min(62vh,760px)] space-y-4 overflow-y-auto px-0.5 py-1 sm:px-1">
           {postsStatus === "loading" && postsLocal.length === 0 && (
             <LoadingStream
               label="Loading channel posts"
@@ -962,11 +962,13 @@ const Channel = () => {
             />
           )}
           {postsStatus === "succeeded" && postsLocal.length === 0 && (
-            <p className="text-sm">No posts yet.</p>
+            <div className="grid min-h-36 place-items-center rounded-2xl border border-dashed border-[#6fa63a]/35 bg-white/70 px-4 text-center text-sm text-[var(--text-muted)]">
+              {isOwnerOrAdmin ? "Your channel is ready. Share its first update below." : "No posts in this channel yet."}
+            </div>
           )}
           {!isOwnerOrAdmin && (
-            <p className="text-sm text-[rgba(23,3,3,0.75)]">
-              Only channel owner or admins can write posts.
+            <p className="rounded-xl bg-white/65 px-3 py-2 text-xs text-[rgba(23,3,3,0.65)]">
+              Posts are shared by this channel’s admins.
             </p>
           )}
           {isOwnerOrAdmin && postsStatus === "loading" && (
@@ -1063,7 +1065,7 @@ const Channel = () => {
         {isOwnerOrAdmin && (
           <form
             onSubmit={handleSubmit}
-            className="relative mt-4 rounded-2xl border border-[#6fa63a]/30 bg-white/75 p-3 backdrop-blur-sm"
+            className="relative mt-4 rounded-2xl border border-[#6fa63a]/25 bg-white/90 p-3 shadow-[0_8px_24px_rgba(47,91,47,0.08)] backdrop-blur-sm sm:p-4"
           >
             <div className="mb-2 flex items-center gap-2">
               <div className="h-8 w-8 overflow-hidden rounded-full bg-[#4a7f4a] flex items-center justify-center">
@@ -1087,18 +1089,18 @@ const Channel = () => {
                     "C"}
                 </div>
               </div>
-              <p className="text-xs font-medium text-[rgba(23,3,3,0.72)]">
+              <p className="text-sm font-semibold text-[#355f35]">
                 Drop an update to your subscribers
               </p>
             </div>
-            <div className="mb-2 grid gap-2 sm:grid-cols-2">
+            <div className="mb-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
               <input
                 value={signatureTitle}
                 onChange={(e) => setSignatureTitle(e.target.value)}
                 placeholder="Signature title (optional)"
-                className="rounded-lg border border-[#6fa63a]/30 px-2 py-1 text-xs outline-none focus:border-[#4a7f4a]"
+                className="rounded-xl border border-[#6fa63a]/20 bg-[#f8fbf5] px-3 py-2 text-xs outline-none transition placeholder:text-[var(--text-muted)] focus:border-[#4a7f4a]/60 focus:bg-white focus:ring-2 focus:ring-[#6fa63a]/10"
               />
-              <label className="flex items-center gap-2 rounded-lg border border-[#6fa63a]/30 px-2 py-1 text-xs text-[#2f5b2f]">
+              <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-[#6fa63a]/20 bg-[#f8fbf5] px-3 py-2 text-xs text-[#2f5b2f]">
                 <input
                   type="checkbox"
                   checked={isSilentPost}
@@ -1107,32 +1109,43 @@ const Channel = () => {
                 Send silently
               </label>
             </div>
-            <div className="flex items-end gap-2">
+            <div className="rounded-2xl border border-[#6fa63a]/20 bg-[#f8fbf5] p-2 focus-within:border-[#4a7f4a]/60 focus-within:bg-white focus-within:ring-2 focus-within:ring-[#6fa63a]/10">
               <textarea
                 name="message"
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
-                placeholder="Share news, drop links, or ask your audience a question..."
-                className="min-h-[42px] flex-1 resize-none rounded-xl border border-[#6fa63a]/30 bg-white px-3 py-2 text-sm outline-none transition focus:border-[#4a7f4a] focus:ring-2 focus:ring-[#6fa63a]/20"
+                placeholder="Write an update for your subscribers…"
+                rows={3}
+                className="max-h-48 min-h-[88px] w-full resize-y border-0 bg-transparent px-2 py-2 text-sm leading-6 text-[rgba(23,3,3,0.88)] outline-none placeholder:text-[var(--text-muted)] focus:border-0 focus:ring-0"
               />
-              <label className="rounded-xl border border-[#6fa63a]/35 bg-[#6fa63a]/15 p-2 text-[#2f5b2f] transition hover:bg-[#6fa63a]/25 cursor-pointer">
-                <FileBoxIcon size={16} />
-                <input
-                  type="file"
-                  accept="image/*,video/*"
-                  name="media"
-                  className="hidden"
-                  onChange={(e) => setMediaFile(e.target.files?.[0] || null)}
-                />
-              </label>
-              <button
-                type="submit"
-                disabled={submitting}
-                className="rounded-xl bg-[#4a7f4a] p-2 text-white transition hover:bg-[#3f6e3f]"
-              >
-                <SendHorizontal size={16} />
-              </button>
+              <div className="flex items-center justify-between gap-2 border-t border-[#6fa63a]/15 pt-2">
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-[#2f5b2f] transition hover:bg-[#eaf4e2]">
+                  <FileBoxIcon size={16} />
+                  <span>Add photo or video</span>
+                  <input
+                    type="file"
+                    accept="image/*,video/*"
+                    name="media"
+                    className="sr-only"
+                    onChange={(e) => setMediaFile(e.target.files?.[0] || null)}
+                  />
+                </label>
+                <button
+                  type="submit"
+                  disabled={submitting || (!message.trim() && !mediaFile)}
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#4a7f4a] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#3f6e3f] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <SendHorizontal size={15} />
+                  {submitting ? "Posting…" : "Post update"}
+                </button>
+              </div>
             </div>
+            {mediaFile && (
+              <div className="mt-2 flex items-center justify-between gap-3 rounded-xl bg-[#eaf4e2] px-3 py-2 text-xs text-[#355f35]">
+                <span className="truncate">{mediaFile.name}</span>
+                <button type="button" onClick={() => setMediaFile(null)} aria-label="Remove attached media" className="rounded-full p-1 hover:bg-white/80"><X size={14} /></button>
+              </div>
+            )}
           </form>
         )}
         {!isOwnerOrAdmin && currentUserId && (

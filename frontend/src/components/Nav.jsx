@@ -20,7 +20,7 @@ import { selectUser } from "../Redux/userRedux/authSelector";
 import { resolveMediaUrl } from "../utils/media";
 import { useToast } from "./ToastProvider";
 
-const Nav = ({ onMenuClick, onCreateGroup, onCreateChannel, onSearchChange }) => {
+const Nav = ({ onMenuClick, onCreateGroup, onCreateChannel, onOpenContacts, onSearchChange }) => {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const { error: toastError } = useToast();
@@ -249,7 +249,7 @@ const Nav = ({ onMenuClick, onCreateGroup, onCreateChannel, onSearchChange }) =>
         </button>
         <button
           type="button"
-          onClick={() => goTo("/contacts")}
+          onClick={() => (onOpenContacts ? onOpenContacts() : goTo("/contacts"))}
           className="flex items-center justify-center gap-1 rounded-xl border border-[var(--border-color)] bg-white p-2 text-xs font-semibold text-[#2f5b2f] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-sm active:scale-95"
         >
           <Contact size={14} />

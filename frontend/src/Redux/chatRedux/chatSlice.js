@@ -54,6 +54,23 @@ const upsertMessage = (messages, incoming) => {
   return next;
 };
 
+const updateChatActivity = (state, message) => {
+  const chatId = message?.identity?.chatId;
+  if (!chatId) return;
+  const normalizedChatId = String(chatId?._id || chatId);
+  const chat = (state.chats || []).find(
+    (entry) => String(entry?._id || "") === normalizedChatId,
+  );
+  if (chat) {
+    chat.lastMessageId = message;
+    chat.updatedAt = message.createdAt || new Date().toISOString();
+  }
+  if (String(state.currentChat?._id || "") === normalizedChatId) {
+    state.currentChat.lastMessageId = message;
+    state.currentChat.updatedAt = message.createdAt || new Date().toISOString();
+  }
+};
+
 const replaceChatIfExists = (chats, updatedChat) =>
   (chats || []).map((chat) => (chat._id === updatedChat._id ? updatedChat : chat));
 
@@ -73,6 +90,7 @@ const chatSlice = createSlice({
     },
     pushIncomingMessage(state, action) {
       state.messages = upsertMessage(state.messages, action.payload);
+      updateChatActivity(state, action.payload);
     },
     markMessagesReadByUser(state, action) {
       const { chatId, userId } = action.payload || {};
@@ -260,6 +278,7 @@ const chatSlice = createSlice({
       .addCase(sendMessage.fulfilled, (state, action) => {
         state.sendStatus = "succeeded";
         state.messages = upsertMessage(state.messages, action.payload);
+        updateChatActivity(state, action.payload);
       })
       .addCase(sendMessage.rejected, (state, action) => {
         state.sendStatus = "failed";
@@ -278,6 +297,7 @@ const chatSlice = createSlice({
       .addCase(sendMediaMessage.fulfilled, (state, action) => {
         state.mediaSendStatus = "succeeded";
         state.messages = upsertMessage(state.messages, action.payload);
+        updateChatActivity(state, action.payload);
       })
       .addCase(sendMediaMessage.rejected, (state, action) => {
         state.mediaSendStatus = "failed";

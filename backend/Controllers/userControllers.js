@@ -247,7 +247,11 @@ exports.searchUsers = async (req, res) => {
     // With no search term this endpoint supplies the registered-user directory
     // used to start a DM. Keep search results bounded, but don't silently hide
     // every user after the first page when loading the directory.
-    let usersQuery = User.find(query).sort({ _id: -1 });
+    let usersQuery = User.find(query)
+      .select(
+        "identity.username identity.firstName identity.lastName identity.profileUrl AccountStatus.onlineStatus privacySettings.privacyLastSeen privacySettings.privacyProfilePhoto",
+      )
+      .sort({ _id: -1 });
     if (q) usersQuery = usersQuery.limit(limit);
     const users = await usersQuery;
     res.json(users.map(sanitizeUser));

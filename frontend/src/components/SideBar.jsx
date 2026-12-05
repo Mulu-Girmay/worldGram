@@ -58,6 +58,7 @@ const shouldRefresh = (lastTs, ttlMs) =>
 const SideBar = ({
   overlay = false,
   onClose,
+  onOpenContacts,
   onCreateGroup,
   onCreateChannel,
 }) => {
@@ -301,7 +302,10 @@ const SideBar = ({
               </span>
               <button
                 type="button"
-                onClick={() => navigate("/contacts")}
+                onClick={() => {
+                  if (onOpenContacts) onOpenContacts();
+                  else navigate("/contacts");
+                }}
                 className="rounded-md border border-[#6fa63a]/25 bg-white px-2 py-0.5 text-[10px] font-semibold text-[#2f5b2f] hover:bg-[#f3f9ee]"
               >
                 Open

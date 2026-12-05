@@ -388,7 +388,7 @@ const ChannelPostCard = ({
   return (
     <div
       ref={postRef}
-      className="w-full max-w-md rounded-2xl border border-[var(--secondary-color)]/25 bg-[var(--primary-color)] p-4 text-[rgba(23,3,3,0.87)] shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
+      className="w-full rounded-2xl border border-[#6fa63a]/20 bg-white/95 p-4 text-[rgba(23,3,3,0.87)] shadow-[0_8px_24px_rgba(47,91,47,0.07)] transition-shadow duration-200 hover:shadow-[0_12px_30px_rgba(47,91,47,0.12)] sm:p-5"
     >
       <div className="flex items-center justify-between">
         <p className="rounded-full bg-[var(--secondary-color)]/10 px-2 py-0.5 text-[11px] font-medium text-[var(--btn-color)]">
@@ -408,7 +408,7 @@ const ChannelPostCard = ({
         <img
           src={resolveMediaSrc(post.media)}
           alt="post media"
-          className="mt-3 h-20 w-20 rounded-xl object-cover"
+          className="mt-4 max-h-[520px] w-full rounded-2xl border border-[#6fa63a]/15 object-cover"
           draggable={false}
           onContextMenu={(e) => {
             if (contentProtection) e.preventDefault();
@@ -420,7 +420,7 @@ const ChannelPostCard = ({
           <textarea
             value={editText}
             onChange={(e) => setEditText(e.target.value)}
-            className="w-full min-h-[90px] resize-y rounded-lg border border-[#6fa63a]/30 bg-white px-3 py-2 text-sm outline-none focus:border-[#4a7f4a] focus:ring-2 focus:ring-[#6fa63a]/20"
+            className="min-h-[110px] w-full resize-y rounded-2xl border border-[#6fa63a]/20 bg-[#f8fbf5] px-4 py-3 text-sm leading-6 outline-none transition focus:border-[#4a7f4a]/60 focus:bg-white focus:ring-2 focus:ring-[#6fa63a]/10"
             placeholder="Edit post..."
             disabled={editSaving}
           />
@@ -445,7 +445,7 @@ const ChannelPostCard = ({
           </div>
         </div>
       ) : (
-        <p className="mt-4 text-base leading-relaxed text-[rgba(23,3,3,0.87)]">
+        <p className="mt-4 whitespace-pre-wrap break-words text-[15px] leading-7 text-[rgba(23,3,3,0.87)]">
           {post.text || ""}
         </p>
       )}
@@ -631,7 +631,7 @@ const ChannelPostCard = ({
               value={commentText}
               onChange={(e) => setCommentText(e.target.value)}
               placeholder="Write a comment"
-              className="flex-1 rounded border px-2 py-1"
+              className="min-w-0 flex-1 rounded-xl border border-[#6fa63a]/20 bg-[#f8fbf5] px-3 py-2 text-sm outline-none transition focus:border-[#4a7f4a]/60 focus:bg-white focus:ring-2 focus:ring-[#6fa63a]/10"
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
@@ -641,7 +641,7 @@ const ChannelPostCard = ({
             />
             <button
               onClick={submitComment}
-              className="text-sm text-green-600 px-2 py-1 rounded border hover:bg-green-50 disabled:opacity-60"
+              className="rounded-xl bg-[#4a7f4a] px-3 py-2 text-sm font-semibold text-white transition hover:bg-[#3f6e3f] disabled:opacity-60"
               disabled={!commentText.trim() || submittingComment}
             >
               {submittingComment ? "Posting..." : "Post"}

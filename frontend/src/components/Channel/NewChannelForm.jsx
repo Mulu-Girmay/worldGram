@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useNavigate } from "react-router-dom";
-import { createChannel } from "../../Redux/channelRedux/channelThunk";
+import { createChannel, listChannel } from "../../Redux/channelRedux/channelThunk";
 import {
   selectChannelError,
   selectCreateStatus,
@@ -54,7 +54,8 @@ const NewChannelForm = ({ onClose }) => {
 
     const result = await dispatch(createChannel(formData));
     if (createChannel.fulfilled.match(result)) {
-      navigate("/channel");
+      await dispatch(listChannel({ limit: 20, force: true }));
+      closeForm();
       return;
     }
     setFormError(

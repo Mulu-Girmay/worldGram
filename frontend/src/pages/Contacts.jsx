@@ -16,7 +16,6 @@ import {
   selectContactsStatus,
   selectContactMutateStatus,
   selectRegisteredUsers,
-  selectRegisteredUsersFetchedAt,
   selectRegisteredUsersStatus,
 } from "../Redux/contactRedux/contactSelector";
 import {
@@ -32,6 +31,7 @@ import { selectUser } from "../Redux/userRedux/authSelector";
 import { resolveProfileUrl, toInitials } from "../utils/media";
 import { useToast } from "../components/ToastProvider";
 import LoadingStream from "../components/LoadingStream";
+import AppModal from "../components/AppModal";
 
 const normalizeId = (value) => {
   if (!value) return "";
@@ -45,7 +45,7 @@ const CONTACT_REFRESH_MS = 2 * 60 * 1000;
 const shouldRefresh = (lastTs, ttlMs) =>
   Date.now() - Number(lastTs || 0) >= ttlMs;
 
-const Contacts = () => {
+const Contacts = ({ modal = false, onClose }) => {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const toast = useToast();
@@ -56,7 +56,6 @@ const Contacts = () => {
   const contactsStatus = useSelector(selectContactsStatus);
   const usersStatus = useSelector(selectRegisteredUsersStatus);
   const contactsFetchedAt = useSelector(selectContactsFetchedAt);
-  const usersFetchedAt = useSelector(selectRegisteredUsersFetchedAt);
   const mutateStatus = useSelector(selectContactMutateStatus);
   const contactError = useSelector(selectContactError);
 
@@ -73,20 +72,15 @@ const Contacts = () => {
       dispatch(listContacts({ limit: 200 }));
     }
 
-    if (
-      usersStatus === "idle" ||
-      (usersStatus !== "loading" &&
-        shouldRefresh(usersFetchedAt, CONTACT_REFRESH_MS))
-    ) {
-      dispatch(listRegisteredUsers({ limit: 60 }));
-    }
   }, [
     contactsFetchedAt,
     contactsStatus,
     dispatch,
-    usersFetchedAt,
-    usersStatus,
   ]);
+
+  useEffect(() => {
+    dispatch(listRegisteredUsers({ limit: 60, force: true }));
+  }, [dispatch]);
 
   const formattedContacts = useMemo(() => {
     return (contacts || []).map((entry) => {
@@ -215,7 +209,8 @@ const Contacts = () => {
       return;
     }
 
-    navigate("/chat", { state: { chatId: resolvedChatId } });
+    onClose?.();
+    navigate("/chat", { replace: !modal, state: { chatId: resolvedChatId } });
   };
 
   const handleAddContact = async (targetUserId) => {
@@ -311,13 +306,13 @@ const Contacts = () => {
     );
   };
 
-  return (
-    <div className="min-h-screen p-4">
+  const content = (
+    <div className={modal ? "space-y-4" : "min-h-screen p-4"}>
       <div className="mx-auto max-w-[980px] space-y-4">
-        <div className="flex items-center justify-between rounded-2xl border border-[#6fa63a]/25 bg-[#f3f9ee] px-3 py-2 shadow-[0_10px_30px_rgba(74,127,74,0.12)]">
+        {!modal && <div className="flex items-center justify-between rounded-2xl border border-[#6fa63a]/25 bg-[#f3f9ee] px-3 py-2 shadow-[0_10px_30px_rgba(74,127,74,0.12)]">
           <button
             type="button"
-            onClick={() => navigate("/sidebar")}
+            onClick={() => navigate("/home", { replace: true })}
             className="rounded-lg border border-[#6fa63a]/20 bg-white p-2 text-[#2f5b2f] transition hover:-translate-y-0.5"
             aria-label="Back"
           >
@@ -329,7 +324,7 @@ const Contacts = () => {
           <span className="rounded-full bg-[#6fa63a]/15 px-2 py-0.5 text-xs font-semibold text-[#2f5b2f]">
             {formattedContacts.length}
           </span>
-        </div>
+        </div>}
 
         <section className="rounded-2xl border border-[#6fa63a]/20 bg-white/80 p-3 shadow-[0_10px_24px_rgba(74,127,74,0.1)]">
           <div className="flex flex-wrap items-center gap-2">
@@ -409,7 +404,7 @@ const Contacts = () => {
           )}
         </section>
 
-        <section className="grid gap-4 lg:grid-cols-[1.2fr_0.8fr]">
+        <section className={`grid gap-4 ${modal ? "grid-cols-1" : "lg:grid-cols-[1.2fr_0.8fr]"}`}>
           <div className="rounded-2xl border border-[#6fa63a]/20 bg-white/80 p-3 shadow-[0_10px_24px_rgba(74,127,74,0.1)]">
             <div className="mb-2 flex items-center justify-between">
               <p className="text-xs font-semibold uppercase tracking-wide text-[#4a7f4a]">
@@ -540,13 +535,30 @@ const Contacts = () => {
             )}
 
             {usersStatus === "failed" && (
-              <p className="text-xs text-red-600">
-                {contactError || "Failed to load users"}
+              <div className="flex items-center justify-between gap-3 text-xs text-red-600">
+                <p>{contactError || "Failed to load users"}</p>
+                <button
+                  type="button"
+                  onClick={() => dispatch(listRegisteredUsers({ limit: 60, force: true }))}
+                  className="shrink-0 rounded-lg border border-red-300 bg-white px-3 py-1.5 font-semibold"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+
+            {usersStatus === "succeeded" && discoverUsers.length === 0 && (
+              <p className="py-2 text-xs text-[rgba(23,3,3,0.62)]">
+                {query.trim()
+                  ? "No registered users match your search."
+                  : users.length === 0
+                    ? "No other registered users were returned from the server."
+                    : "Everyone else is already in your contacts."}
               </p>
             )}
 
             <div className="space-y-2">
-              {discoverUsers.slice(0, 24).map((user) => {
+              {discoverUsers.map((user) => {
                 const first = user?.identity?.firstName || "";
                 const last = user?.identity?.lastName || "";
                 const username = user?.identity?.username || "unknown";
@@ -604,6 +616,21 @@ const Contacts = () => {
       </div>
     </div>
   );
+
+  if (modal) {
+    return (
+      <AppModal
+        title="Contacts"
+        description="Find registered users and start a direct conversation."
+        onClose={onClose}
+        size="lg"
+      >
+        {content}
+      </AppModal>
+    );
+  }
+
+  return content;
 };
 
 export default Contacts;

@@ -5,7 +5,14 @@ import { useDispatch } from "react-redux";
 import { setCurrentChannel } from "../Redux/channelRedux/channelSlice";
 import { resolveMediaUrl } from "../utils/media";
 
-const ChannelList = ({ channel, onSelect = null, unreadCount = 0 }) => {
+const formatTime = (value) => {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+};
+
+const ChannelList = ({ channel, onSelect = null, unreadCount = 0, activityAt }) => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
 
@@ -49,6 +56,7 @@ const ChannelList = ({ channel, onSelect = null, unreadCount = 0 }) => {
         <div className="flex items-center justify-between gap-2">
           <p className="truncate text-sm font-semibold">{channelName}</p>
           <div className="flex items-center gap-2">
+            <span className="text-[10px] text-[var(--text-muted)]">{formatTime(activityAt)}</span>
             {Number(unreadCount) > 0 && (
               <span className="rounded-full bg-[#4a7f4a] px-2 py-0.5 text-[10px] font-semibold text-white">
                 {unreadCount}
