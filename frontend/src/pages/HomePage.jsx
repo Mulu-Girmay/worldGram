@@ -172,6 +172,7 @@ const HomePage = () => {
   useEffect(() => {
     const requestedModal = location.state?.openAccountModal;
     if (requestedModal !== "profile" && requestedModal !== "settings") return;
+    setAccountModal(requestedModal);
     navigate("/home", { replace: true, state: null });
   }, [location.key, location.state, navigate]);
 
